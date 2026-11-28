@@ -542,6 +542,7 @@ namespace TowerFall
 
             ModuleManager.Instance.State = LoadState.Ready;
             ModuleManager.Instance.StartHotReloadWatchers();
+            ModuleManager.Instance.WatchForNewMods(Path.Combine(RiseCore.GameRootPath, "Mods"));
             ModEventsManager.Instance.ModLoadStateFinished.Raise(null, LoadState.Ready);
             MainMenu.PlayMenuMusic();
             ConsoleEnabled = SaveData.Instance.Options.DevConsole;

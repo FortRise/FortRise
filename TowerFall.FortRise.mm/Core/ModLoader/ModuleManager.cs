@@ -36,7 +36,7 @@ internal class ModOrder : IComparer<ModuleMetadata>
     }
 }
 
-internal class ModuleManager
+internal partial class ModuleManager
 {
     public enum LoadError { Delayed, Failure }
     public LoadState State { get; set; }
@@ -76,6 +76,11 @@ internal class ModuleManager
     private readonly Dictionary<string, IModRegistry> registries = [];
     private readonly IProxyManager<string> proxyManager;
     private readonly Dictionary<(string modTargetName, string modRequesterName), ModuleBuilder> proxyModuleBuilders = [];
+
+    private static readonly TimeSpan NewModSettleTime = TimeSpan.FromSeconds(1);
+    private readonly ConcurrentDictionary<string, DateTime> pendingNewMods = new();
+    private FileSystemWatcher newModWatcher;
+    private string watchedModsDirectory;
 
     private readonly List<ModuleMetadata> loadOrder = [];
     private readonly Dictionary<string, int> loadOrderIndex = [];
@@ -124,6 +129,8 @@ internal class ModuleManager
             AccessLevelChecking = AccessLevelChecking.DisabledButOnlyAllowPublicMembers
         });
     }
+
+    #region Mod Discovery
 
     internal void LoadModsFromDirectory(string modPath)
     {
@@ -233,7 +240,7 @@ internal class ModuleManager
                     metadata.RootZip = rootZip;
                     modules.Add(metadata);
                 }
-                else 
+                else
                 {
                     ErrorPanel.StoreError(error);
                     RiseCore.logger.LogError("{error}", error);
@@ -248,6 +255,10 @@ internal class ModuleManager
             return path.Equals("meta.json") || path.EndsWith("/meta.json");
         }
     }
+
+    #endregion
+
+    #region Boot Loading
 
     private static Dictionary<string, List<ModuleMetadata>> CreateDependencyGraph(List<ModuleMetadata> mods)
     {
@@ -444,7 +455,7 @@ internal class ModuleManager
     }
 
     public Result<Unit, LoadError> LoadMod(
-        ModuleMetadata metadata, 
+        ModuleMetadata metadata,
         List<ModuleMetadata> mods,
         Dictionary<string, List<ModuleMetadata>> dependencyGraph,
         Dictionary<string, List<ModuleMetadata>> toLoadAfter,
@@ -547,7 +558,7 @@ internal class ModuleManager
             {
                 modResource = new ZipModResource(metadata, content, metadata.RootZip);
             }
-            else 
+            else
             {
                 modResource = new ZipModResource(metadata, content);
             }
@@ -693,8 +704,12 @@ internal class ModuleManager
         return module;
     }
 
+    #endregion
+
+    #region Queries
+
 #nullable enable
-    internal ILogger? GetModLogger(string modName) 
+    internal ILogger? GetModLogger(string modName)
     {
         foreach (var mod in InternalFortModules)
         {
@@ -729,6 +744,10 @@ internal class ModuleManager
     }
 
     private static bool IsProtected(ModuleMetadata metadata) => metadata.Name.StartsWith("FortRise");
+
+    #endregion
+
+    #region Enable and Disable
 
     public void UnloadMod(ModuleMetadata metadata) => SetModsActive([], [metadata]);
 
@@ -901,6 +920,10 @@ internal class ModuleManager
         }
     }
 
+    #endregion
+
+    #region Hot Reload
+
     private readonly ConcurrentDictionary<string, (ModuleMetadata Metadata, DateTime LastChange)> pendingHotReloads = new();
     private static readonly TimeSpan HotReloadSettleTime = TimeSpan.FromMilliseconds(500);
 
@@ -911,6 +934,8 @@ internal class ModuleManager
 
     internal void UpdateHotReload()
     {
+        UpdateNewMods();
+
         if (pendingHotReloads.IsEmpty || State != LoadState.Ready)
         {
             return;
@@ -1084,6 +1109,10 @@ internal class ModuleManager
     }
 
     internal IndexReservationPool? IDReservationPool { get; private set; }
+
+    #endregion
+
+    #region Runtime Load and Unload
 
     internal void UnloadAll()
     {
@@ -1387,6 +1416,162 @@ internal class ModuleManager
         list.Insert(at, item);
     }
 
+    internal void WatchForNewMods(string modsDirectory)
+    {
+        if (newModWatcher is not null || !Directory.Exists(modsDirectory))
+        {
+            return;
+        }
+
+        watchedModsDirectory = Path.GetFullPath(modsDirectory);
+        newModWatcher = new FileSystemWatcher(watchedModsDirectory)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+        };
+
+        newModWatcher.Created += OnModsDirectoryChanged;
+        newModWatcher.Changed += OnModsDirectoryChanged;
+        newModWatcher.Renamed += OnModsDirectoryChanged;
+        newModWatcher.EnableRaisingEvents = true;
+    }
+
+    private void OnModsDirectoryChanged(object? _, FileSystemEventArgs e)
+    {
+        var relative = Path.GetRelativePath(watchedModsDirectory!, e.FullPath);
+        var top = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        if (top is "." or ".." || top.StartsWith('.') || top == "_RelinkerCache")
+        {
+            return;
+        }
+
+        var candidate = Path.Combine(watchedModsDirectory!, top);
+        bool isZip = top.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate);
+        if (isZip || Directory.Exists(candidate))
+        {
+            pendingNewMods[candidate] = DateTime.UtcNow;
+        }
+    }
+
+    private void UpdateNewMods()
+    {
+        if (pendingNewMods.IsEmpty || State != LoadState.Ready)
+        {
+            return;
+        }
+
+        List<ModuleMetadata> found = [];
+        foreach (var pending in pendingNewMods)
+        {
+            // a new write re-adds the path, so a mod still being copied is retried once it settles
+            if (DateTime.UtcNow - pending.Value < NewModSettleTime || !pendingNewMods.TryRemove(pending))
+            {
+                continue;
+            }
+
+            var path = pending.Key;
+            if (IsKnownModPath(path) || (BlacklistedMods?.Contains(Path.GetFileName(path)) ?? false))
+            {
+                continue;
+            }
+
+            foreach (var metadata in ReadNewMod(path))
+            {
+                if (InternalModuleMetadatas.Any(x => x.Name == metadata.Name))
+                {
+                    logger.LogWarning("'{modName}' from '{path}' is already known, restart the game to use this copy.", metadata.Name, path);
+                    continue;
+                }
+                found.Add(metadata);
+            }
+        }
+
+        if (found.Count > 0)
+        {
+            LoadNewMods(found);
+        }
+    }
+
+    private List<ModuleMetadata> ReadNewMod(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                return LoadDir(path) is { } metadata ? [metadata] : [];
+            }
+
+            return File.Exists(path) ? LoadZip(path) : [];
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            logger.LogDebug("Could not read '{path}' yet: {error}", path, ex.Message);
+            return [];
+        }
+    }
+
+    private void LoadNewMods(List<ModuleMetadata> found)
+    {
+        found.Sort(new ModOrder());
+        found.Reverse();
+
+        List<ModuleMetadata> toLoad = [];
+        foreach (var metadata in found)
+        {
+            if (DisabledMods.Contains(metadata.Name))
+            {
+                RegisterInactive(metadata);
+            }
+            else
+            {
+                toLoad.Add(metadata);
+            }
+        }
+
+        try
+        {
+            LoadInOrder(toLoad);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to load newly added mods.");
+        }
+
+        foreach (var metadata in toLoad)
+        {
+            if (IsActive(metadata.Name))
+            {
+                NotificationManager.Instance.Send($"{metadata.Name} {metadata.Version} has been loaded.", NotificationType.Info, null);
+            }
+            else
+            {
+                RegisterInactive(metadata);
+                NotificationManager.Instance.Send($"{metadata.Name} could not be loaded, check the logs.", NotificationType.Warning, null);
+            }
+        }
+
+        RunPendingRefreshes();
+    }
+
+    private bool IsKnownModPath(string path)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        foreach (var metadata in InternalModuleMetadatas)
+        {
+            var modPath = metadata.IsZipped ? metadata.PathZip : metadata.PathDirectory;
+            if (!string.IsNullOrEmpty(modPath)
+                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath)), fullPath, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    #endregion
+
+    #region Dependencies and Lookup
+
     internal static bool IsModDepends(ModuleMetadata mod, ModuleMetadata targetMod)
     {
         if (mod.Dependencies is null)
@@ -1456,6 +1641,10 @@ internal class ModuleManager
         NameToMod.TryGetValue(modName, out IModResource? resource);
         return resource;
     }
+
+    #endregion
+
+    #region Registries
 
     internal IModRegistry? GetRegistry(string modName)
     {
@@ -1582,6 +1771,10 @@ internal class ModuleManager
         return registryQueue;
     }
 
+    #endregion
+
+    #region Diagnostics
+
     private void LogPatches()
     {
         StringBuilder builder = new StringBuilder("\n");
@@ -1677,7 +1870,7 @@ internal class ModuleManager
                 {
                     opts.Add("skippingPrefix");
                 }
-                
+
                 builder.AppendLine($"\t\t {info.Key} [{string.Join(',', opts)}]");
             }
         }
@@ -1693,4 +1886,6 @@ internal class ModuleManager
         bool Finalizer,
         bool SkippingPrefix = false
     );
+
+    #endregion
 }
