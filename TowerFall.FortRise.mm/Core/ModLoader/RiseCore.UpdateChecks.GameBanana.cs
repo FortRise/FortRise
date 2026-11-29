@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace FortRise;
@@ -64,17 +65,16 @@ public partial class RiseCore
                 }
             }
 
-            public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata)
+            public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata, Action<long, long> onProgress = null, CancellationToken token = default)
             {
                 var urlTaggedRelease = $"https://api.gamebanana.com/Core/Item/Data?itemtype=Mod&itemid={metadata.Update.GB.ID}&fields=Files().aFiles()";
-                try 
+                try
                 {
-                    string fortriseAgent = "FortRise/" + FortRiseVersion.ToString();
                     string json;
                     using (var client = new HttpClient())
                     {
                         client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
-                        json = await client.GetStringAsync(urlTaggedRelease);
+                        json = await client.GetStringAsync(urlTaggedRelease, token);
                     }
 
                     var updateRelease = JsonSerializer.Deserialize<Dictionary<string, DownloadInfo>[]>(json);
@@ -89,7 +89,7 @@ public partial class RiseCore
                     {
                         client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
                         client.DefaultRequestHeaders.Add("Accept", "application/zip");
-                        data = await client.GetByteArrayAsync(firstAsset.Value.DownloadURL);
+                        data = await DownloadBytes(client, firstAsset.Value.DownloadURL, onProgress, token);
                     }
 
                     var downloadedChecksum = Convert.FromHexString(firstAsset.Value.MD5Checksum);
@@ -115,6 +115,10 @@ public partial class RiseCore
 
                     AddToUpdaterList(metadata, updatePath, version);
                     return true;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {

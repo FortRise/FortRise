@@ -27,6 +27,8 @@ internal sealed class FortRiseModuleSettings : ModuleSettings
     public bool AllowRawInput { get; set; } = false;
     public bool RawInputCorrelateXInput { get; set; } = true;
     public bool TripleBufferedVsync { get; set; } = false;
+    public bool AskForUpdates { get; set; } = true;
+    public bool AskForModUpdates { get; set; } = true;
 
 
     public override void Create(ISettingsCreate settings)
@@ -37,8 +39,15 @@ internal sealed class FortRiseModuleSettings : ModuleSettings
             ((patch_Engine)Engine.Instance).EnableFixedTimeStep(FixedTimeStep);
         }, "MAKE THE GAME RUNS PRECISELY AT ITS TARGET FPS. MAKING THE PHYSICS AND PLAYER MOVEMENT ACCURATE");
 
-        settings.CreateOnOff("Old Intro Logo", OldIntroLogo, (x) => OldIntroLogo = x, 
+        settings.CreateOnOff("Old Intro Logo", OldIntroLogo, (x) => OldIntroLogo = x,
             "WILL USE VANILLA INTRO SPLASH SCENE");
+
+        settings.CreateOnOff("Ask For Updates", AskForUpdates, (x) => AskForUpdates = x,
+            "ASKS TO UPDATE FORTRISE AT THE TITLE SCREEN WHEN A NEW VERSION IS AVAILABLE");
+
+        settings.CreateOnOff("Ask For Mod Updates", AskForModUpdates, (x) => AskForModUpdates = x,
+            "ASKS TO UPDATE MODS AT THE TITLE SCREEN WHEN NEW VERSIONS ARE AVAILABLE");
+
         if (Engine.Instance.Scene is MainMenu menu)
         {
             settings.CreateButton("TOGGLE ARCHERS", () =>

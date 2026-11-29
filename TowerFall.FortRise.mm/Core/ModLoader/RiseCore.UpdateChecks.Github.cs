@@ -76,20 +76,19 @@ public partial class RiseCore
                 }
             }
 
-            public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata)
+            public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata, Action<long, long> onProgress = null, CancellationToken token = default)
             {
                 var tagName = Tags[metadata];
 
                 var urlTaggedRelease = $"https://api.github.com/repos/{metadata.Update.GH.Repository}/releases/tags/{tagName}";
-                try 
+                try
                 {
-                    string fortriseAgent = "FortRise/" + FortRiseVersion.ToString();
                     string json;
                     using (var client = new HttpClient())
                     {
                         client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
                         client.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
-                        json = await client.GetStringAsync(urlTaggedRelease);
+                        json = await client.GetStringAsync(urlTaggedRelease, token);
                     }
 
                     var updateRelease = JsonSerializer.Deserialize<UpdateRelease>(json);
@@ -100,7 +99,7 @@ public partial class RiseCore
                     {
                         client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
                         client.DefaultRequestHeaders.Add("Accept", "application/zip");
-                        data = await client.GetByteArrayAsync(firstAsset.BrowserDownloadUrl);
+                        data = await UpdateChecks.DownloadBytes(client, firstAsset.BrowserDownloadUrl, onProgress, token);
                     }
 
                     if (!UpdateChecks.ValidateReleaseByte(data, out SemanticVersion version))
@@ -117,6 +116,10 @@ public partial class RiseCore
 
                     AddToUpdaterList(metadata, updatePath, version);
                     return true;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {

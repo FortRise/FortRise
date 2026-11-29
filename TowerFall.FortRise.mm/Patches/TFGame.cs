@@ -469,6 +469,10 @@ namespace TowerFall
             {
                 RiseCore.logger.LogError("Exception: {error}", e);
             }
+            finally
+            {
+                RiseCore.UpdateChecks.ModChecksFinished = true;
+            }
         }
 
         private static async Task CheckUpdate()
@@ -476,18 +480,10 @@ namespace TowerFall
             try
             {
                 var result = await RiseCore.UpdateChecks.CheckFortRiseUpdate();
-                if (!result.Check(out var res, out string err))
+                if (!result.Check(out var version, out string err))
                 {
                     RiseCore.logger.LogError("Update Error: {error}", err);
                     NotificationManager.Instance.Send(err, NotificationType.Error, null);
-                    return;
-                }
-
-                string url = res.Ref;
-                int index = url.LastIndexOf('/');
-                if (!SemanticVersion.TryParse(url.AsSpan(index + 1), out SemanticVersion version))
-                {
-                    NotificationManager.Instance.Send("Error while checking for an update.", NotificationType.Error, null);
                     return;
                 }
 
@@ -503,6 +499,10 @@ namespace TowerFall
             {
                 RiseCore.logger.LogError("Exception: {error}", e);
                 NotificationManager.Instance.Send("Failed to check an update.", NotificationType.Error, null);
+            }
+            finally
+            {
+                RiseCore.UpdateChecks.FortRiseCheckFinished = true;
             }
         }
 
@@ -551,10 +551,8 @@ namespace TowerFall
                 (Instance.Scene as MainMenu).Background.AscensionTransition();
             }
             Loaded = true;
+            Instance.Scene.Add(new UIUpdatePrompt());
             ModEventsManager.Instance.GameLoaded.Raise(null, new(Instance.Scene as MainMenu, SaveData.NewDataCreated));
-            if (RiseCore.UpdateChecks.FortRiseUpdateAvailable)
-            {
-            }
             yield break;
         }
 

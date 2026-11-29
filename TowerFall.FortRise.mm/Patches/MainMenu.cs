@@ -407,15 +407,24 @@ namespace TowerFall
                     {
                         updateButton.Selected = false;
                         CanAct = false;
-                        UILoader loader = new UILoader
-                        {
-                            LayerIndex = 0
-                        };
-                        Add(loader);
 
-                        Task.Run(async () => {
-                            var res = await RiseCore.UpdateChecks.DownloadUpdate(selectedMod);
-                            loader.Finish();
+                        Result<bool, string> res = false;
+                        Add(new UIDownloadProgress("Updating " + selectedMod.Name, async (progress, token) =>
+                        {
+                            res = await RiseCore.UpdateChecks.DownloadUpdate(selectedMod, progress.Report, token);
+                        },
+                        (task, cancelled) =>
+                        {
+                            if (cancelled)
+                            {
+                                Close();
+                                return;
+                            }
+
+                            if (task.IsFaulted)
+                            {
+                                res = "Download failed!";
+                            }
 
                             UIModal modal = new UIModal
                             {
@@ -438,7 +447,7 @@ namespace TowerFall
                             modal.AddItem("Ok", () => Close());
                             Add(modal);
                             RiseCore.UpdateChecks.HasUpdates.Remove(selectedMod);
-                        });
+                        }));
 
                         void Close()
                         {

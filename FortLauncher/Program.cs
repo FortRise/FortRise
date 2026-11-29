@@ -78,6 +78,8 @@ internal class Program
         logger.LogInformation("Version: {Version}", Version);
         logger.LogInformation("OS: {OS}", RuntimeInformation.OSDescription);
 
+        FortRiseUpdater.ApplyPendingUpdate(baseDirectory, logger);
+
         // check if this specific file exists to override some parameters
         bool canOverride = File.Exists("launch_override.json");
 

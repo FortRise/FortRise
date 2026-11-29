@@ -8,6 +8,8 @@ using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace FortRise;
@@ -17,10 +19,23 @@ public partial class RiseCore
     public static partial class UpdateChecks
     {
         internal static JsonSerializerOptions UpdaterInfoOptions = new();
-        private const string API_REPO_REF_LINK = "https://api.github.com/repos/FortRise/FortRise/git/refs/tags";
+
+        [GeneratedRegex(@"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$")]
+        private static partial Regex LatestTagRegex();
+
+        private const string ReleaseUrl = "https://github.com/FortRise/FortRise/releases";
         private static string version;
+        private static string downloadUrl;
         public static bool FortRiseUpdateAvailable;
+        public static SemanticVersion? LatestFortRiseVersion { get; private set; }
+        public static volatile bool FortRiseCheckFinished;
+        public static volatile bool ModChecksFinished;
         public static HashSet<ModuleMetadata> HasUpdates = new HashSet<ModuleMetadata>();
+
+        // FortLauncher looks for this exact path on startup to install the update
+        private static string UpdateDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FortRiseUpdate");
+        private static string PendingUpdatePath => Path.Combine(UpdateDirectory, "update.zip");
+        public static bool FortRiseUpdatePending => File.Exists(PendingUpdatePath);
 
         static UpdateChecks()
         {
@@ -55,18 +70,46 @@ public partial class RiseCore
 
         }
 
-        public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata)
+        public static async Task<Result<bool, string>> DownloadUpdate(ModuleMetadata metadata, Action<long, long> onProgress = null, CancellationToken token = default)
         {
             if (GameBanana.MetadataGBUpdates.Contains(metadata))
             {
-                return await GameBanana.DownloadUpdate(metadata);
+                return await GameBanana.DownloadUpdate(metadata, onProgress, token);
             }
             if (Github.MetadataGHUpdates.Contains(metadata))
             {
-                return await Github.DownloadUpdate(metadata);
+                return await Github.DownloadUpdate(metadata, onProgress, token);
             }
 
             return false;
+        }
+
+        internal static async Task DownloadTo(HttpClient client, string url, Stream destination, Action<long, long> onProgress, CancellationToken token)
+        {
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+
+            var total = response.Content.Headers.ContentLength ?? -1;
+            using var source = await response.Content.ReadAsStreamAsync(token);
+
+            var buffer = new byte[81920];
+            long copied = 0;
+            int read;
+
+            onProgress?.Invoke(0, total);
+            while ((read = await source.ReadAsync(buffer, token)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read), token);
+                copied += read;
+                onProgress?.Invoke(copied, total);
+            }
+        }
+
+        internal static async Task<byte[]> DownloadBytes(HttpClient client, string url, Action<long, long> onProgress, CancellationToken token)
+        {
+            using var ms = new MemoryStream();
+            await DownloadTo(client, url, ms, onProgress, token);
+            return ms.ToArray();
         }
 
         internal static void AddToUpdaterList(ModuleMetadata metadata, string updatePath, SemanticVersion updateVersion)
@@ -150,31 +193,70 @@ public partial class RiseCore
             }
         }
 
-        internal static async Task<Result<Github.UpdateRef, string>> CheckFortRiseUpdate()
+        internal static async Task DownloadFortRise(Action<long, long> onProgress, CancellationToken token)
         {
+            Directory.CreateDirectory(UpdateDirectory);
+            string partPath = PendingUpdatePath + ".part";
+
             try
             {
                 using var client = new HttpClient();
                 client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
-                client.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
-                using var response = await client.GetAsync(API_REPO_REF_LINK);
 
-                if (IsRateLimited(response, out string rateLimitMessage))
+                using (var destination = File.Create(partPath))
                 {
-                    Logger.Warning(rateLimitMessage);
-                    return rateLimitMessage;
+                    await DownloadTo(client, downloadUrl, destination, onProgress, token);
                 }
 
-                response.EnsureSuccessStatusCode();
-                var json = await response.Content.ReadAsStringAsync();
-
-                var updateRefs = JsonSerializer.Deserialize<Github.UpdateRef[]>(json);
-                if (Github.GetLatestRef(updateRefs) is not Github.UpdateRef latest)
+                File.Move(partPath, PendingUpdatePath, true);
+            }
+            catch
+            {
+                if (File.Exists(partPath))
                 {
-                    return "Could not find a valid FortRise version tag.";
+                    File.Delete(partPath);
+                }
+                throw;
+            }
+        }
+
+        internal static async Task<Result<SemanticVersion, string>> CheckFortRiseUpdate()
+        {
+            try
+            {
+                using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+                client.DefaultRequestHeaders.Add("User-Agent", "FortRise/" + FortRiseVersion.ToString());
+
+                using var request = new HttpRequestMessage(HttpMethod.Head, $"{ReleaseUrl}/latest");
+                using var response = await client.SendAsync(request);
+
+                var location = response.Headers.Location?.OriginalString;
+                var match = location != null ? LatestTagRegex().Match(location) : null;
+
+                if (match is null or { Success: false })
+                {
+                    return $"Could not resolve the latest release: {(int)response.StatusCode}, location: {location ?? "none"}";
                 }
 
-                return latest;
+                var version = match.Groups[1].Value;
+
+                string platform = "win";
+                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                {
+                    platform = "win";
+                }
+                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                {
+                    platform = "linux";
+                }
+                else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                {
+                    platform = "osx";
+                }
+
+                downloadUrl = $"{ReleaseUrl}/download/{version}/FortRise.v{version}-{platform}-x64.zip";
+
+                return new SemanticVersion(version);
             }
             catch (Exception ex)
             {
@@ -183,30 +265,9 @@ public partial class RiseCore
             }
         }
 
-        internal static bool IsRateLimited(HttpResponseMessage response, out string message)
-        {
-            message = "";
-            if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
-            {
-                return false;
-            }
-
-            if (!response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) || remaining.FirstOrDefault() != "0")
-            {
-                return false;
-            }
-
-            message = "GitHub API rate limit reached, could not check for updates.";
-            if (response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) && long.TryParse(reset.FirstOrDefault(), out long resetUnix))
-            {
-                var resetTime = DateTimeOffset.FromUnixTimeSeconds(resetUnix).ToLocalTime();
-                message += $" Try again after {resetTime:HH:mm}.";
-            }
-            return true;
-        }
-
         internal static void UpdateFortRiseConfirm(SemanticVersion version)
         {
+            LatestFortRiseVersion = version;
             if (version > FortRiseVersion)
             {
                 FortRiseUpdateAvailable = true;
