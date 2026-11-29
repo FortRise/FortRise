@@ -3,16 +3,19 @@ using HarmonyLib;
 using Microsoft.Extensions.Logging;
 using Microsoft.Xna.Framework;
 using Monocle;
+using TowerFall;
 
 namespace FortRise.Bugfixes;
 
 internal sealed class BugfixesSettings : ModuleSettings
 {
-    public bool AsymmetricalRayGridCheckFix { get; set; } = true;
+    public bool AsymmetricalRayGridCheckFix { get; set; }
+    public bool DuckingFallingObjectFix { get; set; }
 
     public override void Create(ISettingsCreate settings)
     {
         settings.CreateOnOff("Fix Asymmetrical Ray Grid Check", AsymmetricalRayGridCheckFix, (x) => AsymmetricalRayGridCheckFix = x);
+        settings.CreateOnOff("Fix Ducking Under Falling Objects", DuckingFallingObjectFix, (x) => DuckingFallingObjectFix = x);
     }
 }
 
@@ -28,6 +31,59 @@ internal sealed class BugfixesModule : Mod
             AccessTools.DeclaredMethod(typeof(Grid), nameof(Grid.Collide), [typeof(Vector2), typeof(Vector2)]),
             prefix: new HarmonyMethod(Grid_CollideLine_Prefix)
         );
+
+        context.Harmony.Patch(
+            AccessTools.DeclaredMethod(typeof(Icicle), nameof(Icicle.OnPlayerCollide)),
+            prefix: new HarmonyMethod(Icicle_OnPlayerCollide_Prefix)
+        );
+
+        context.Harmony.Patch(
+            AccessTools.DeclaredMethod(typeof(Orb), nameof(Orb.OnPlayerCollide)),
+            prefix: new HarmonyMethod(Orb_OnPlayerCollide_Prefix)
+        );
+    }
+
+    private static bool TryGetDuckingOffset(Player player, out float offset)
+    {
+        offset = 0f;
+        if (!Settings.DuckingFallingObjectFix || player.Collider != player.duckingHitbox)
+        {
+            return false;
+        }
+
+        offset = player.duckingHitbox.Top - player.normalHitbox.Top;
+        return true;
+    }
+
+    private static bool Icicle_OnPlayerCollide_Prefix(Icicle __instance, Player player)
+    {
+        if (__instance.canFall || !__instance.falling || player == __instance.cannotHit || !TryGetDuckingOffset(player, out float offset))
+        {
+            return true;
+        }
+
+        if (__instance.Bottom - __instance.vSpeed < player.Y + offset - player.Speed.Y - 2f && player.CanHurt)
+        {
+            player.Hurt(DeathCause.FallingObject, __instance.Position, __instance.ownerIndex, null);
+            __instance.Explode();
+        }
+        return false;
+    }
+
+    private static bool Orb_OnPlayerCollide_Prefix(Orb __instance, Player player)
+    {
+        if (!__instance.Collidable || player == __instance.CannotHit || !__instance.falling || !TryGetDuckingOffset(player, out float offset))
+        {
+            return true;
+        }
+
+        if (player.Y + offset > __instance.Y + 2f && player.CanHurt)
+        {
+            player.Hurt(DeathCause.FallingObject, __instance.Position, __instance.ownerIndex, null);
+            __instance.killed = true;
+            __instance.Shatter(null);
+        }
+        return false;
     }
 
     public override object GetApi(ModuleMetadata metadata)
