@@ -33,7 +33,6 @@ public abstract class Mod
 
     private object? saveDataCache;
     private object? settingsCache;
-    private static readonly Lock watcherRoot = new Lock();
 
     public Mod(IModContent content, IModuleContext context, ILogger logger)
     {
