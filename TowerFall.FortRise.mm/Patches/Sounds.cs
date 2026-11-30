@@ -10,10 +10,7 @@ namespace TowerFall;
 
 public static class patch_Sounds
 {
-    private static List<IBaseSFXEntry> queuedModdedSFXs = new List<IBaseSFXEntry>();
     public static Dictionary<string, SFX> SoundsLoaded { get; private set; } = new Dictionary<string, SFX>();
-
-    public static Lock SoundLoadLock = new Lock();
 
     [Postfix("Load")]
     private static void AddAllSFXToSoundsLoaded()
@@ -60,8 +57,6 @@ public static class patch_Sounds
 
     internal static void AddSFX(IBaseSFXEntry entry)
     {
-        //queuedModdedSFXs.Add(entry);
-
         ReadOnlySpan<char> name = entry.Name;
 
         var lookup = SoundsLoaded.GetAlternateLookup<ReadOnlySpan<char>>();

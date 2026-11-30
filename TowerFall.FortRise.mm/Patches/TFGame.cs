@@ -310,10 +310,7 @@ namespace TowerFall
                     Stopwatch watch = Stopwatch.StartNew();
                     Logger.Log("[LOAD] ...Music");
                     TFGame.WriteLineToLoadLog("Loading Music...");
-                    lock (patch_Sounds.SoundLoadLock)
-                    {
-                        patch_Music.Initialize();
-                    }
+                    patch_Music.Initialize();
 
                     Logger.Info($"[LOAD] -- MUSIC LOADING: {watch.ElapsedMilliseconds} ms --");
 
