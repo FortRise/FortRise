@@ -5,12 +5,13 @@ using TowerFall;
 
 namespace FortRise;
 
-public interface IVersusGameMode 
+public interface IVersusGameMode
 {
     string Name { get; }
     Color NameColor => Color.White;
     ISubtextureEntry Icon { get; }
     bool IsTeamMode { get; }
+    bool IsHidden { get => false; }
 
     void OnStartGame(Session session);
     RoundLogic OnCreateRoundLogic(Session session);

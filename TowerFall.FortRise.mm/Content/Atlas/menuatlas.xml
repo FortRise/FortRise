@@ -1,21 +1,21 @@
 <TextureAtlas imagePath="../Atlas/menuatlas/png">
-  <SubTexture name="controls/dualshock/lb" x="244" y="44" width="12" height="12"/>
-  <SubTexture name="controls/dualshock/rb" x="232" y="44" width="12" height="12"/>
-  <SubTexture name="controls/generic/lb" x="244" y="32" width="12" height="12"/>
-  <SubTexture name="controls/generic/rb" x="232" y="32" width="12" height="12"/>
-  <SubTexture name="controls/ouya/lb" x="186" y="46" width="12" height="12"/>
-  <SubTexture name="controls/ouya/rb" x="198" y="46" width="12" height="12"/>
-  <SubTexture name="controls/snes/lb" x="174" y="46" width="12" height="12"/>
-  <SubTexture name="controls/snes/rb" x="162" y="46" width="12" height="12"/>
-  <SubTexture name="controls/steam/a" x="176" y="32" width="14" height="14"/>
-  <SubTexture name="controls/steam/b" x="190" y="32" width="14" height="14"/>
+  <SubTexture name="controls/dualshock/lb" x="90" y="50" width="12" height="12"/>
+  <SubTexture name="controls/dualshock/rb" x="78" y="50" width="12" height="12"/>
+  <SubTexture name="controls/generic/lb" x="110" y="48" width="12" height="12"/>
+  <SubTexture name="controls/generic/rb" x="162" y="46" width="12" height="12"/>
+  <SubTexture name="controls/ouya/lb" x="146" y="48" width="12" height="12"/>
+  <SubTexture name="controls/ouya/rb" x="174" y="46" width="12" height="12"/>
+  <SubTexture name="controls/snes/lb" x="134" y="48" width="12" height="12"/>
+  <SubTexture name="controls/snes/rb" x="122" y="48" width="12" height="12"/>
+  <SubTexture name="controls/steam/a" x="190" y="32" width="14" height="14"/>
+  <SubTexture name="controls/steam/b" x="204" y="32" width="14" height="14"/>
   <SubTexture name="controls/steam/dpad" x="234" y="16" width="16" height="16"/>
-  <SubTexture name="controls/steam/lb" x="114" y="60" width="12" height="12"/>
-  <SubTexture name="controls/steam/lt" x="150" y="70" width="12" height="12"/>
-  <SubTexture name="controls/steam/p1" x="78" y="62" width="12" height="12"/>
-  <SubTexture name="controls/steam/p2" x="90" y="60" width="12" height="12"/>
-  <SubTexture name="controls/steam/p3" x="238" y="68" width="12" height="12"/>
-  <SubTexture name="controls/steam/p4" x="226" y="68" width="12" height="12"/>
+  <SubTexture name="controls/steam/lb" x="102" y="72" width="12" height="12"/>
+  <SubTexture name="controls/steam/lt" x="114" y="72" width="12" height="12"/>
+  <SubTexture name="controls/steam/p1" x="242" y="58" width="12" height="12"/>
+  <SubTexture name="controls/steam/p2" x="230" y="58" width="12" height="12"/>
+  <SubTexture name="controls/steam/p3" x="218" y="58" width="12" height="12"/>
+  <SubTexture name="controls/steam/p4" x="206" y="58" width="12" height="12"/>
   <SubTexture name="controls/steam/player1" x="104" y="18" width="26" height="16"/>
   <SubTexture name="controls/steam/player2" x="78" y="18" width="26" height="16"/>
   <SubTexture name="controls/steam/player3" x="208" y="16" width="26" height="16"/>
@@ -24,19 +24,19 @@
   <SubTexture name="controls/steam/player6" x="208" y="0" width="26" height="16"/>
   <SubTexture name="controls/steam/player7" x="182" y="0" width="26" height="16"/>
   <SubTexture name="controls/steam/player8" x="156" y="0" width="26" height="16"/>
-  <SubTexture name="controls/steam/rb" x="102" y="60" width="12" height="12"/>
-  <SubTexture name="controls/steam/rt" x="138" y="60" width="12" height="12"/>
-  <SubTexture name="controls/steam/start" x="126" y="60" width="12" height="12"/>
-  <SubTexture name="controls/steam/x" x="218" y="32" width="14" height="14"/>
-  <SubTexture name="controls/steam/y" x="204" y="32" width="14" height="14"/>
-  <SubTexture name="controls/switch/a" x="162" y="32" width="14" height="14"/>
-  <SubTexture name="controls/switch/b" x="122" y="34" width="14" height="14"/>
-  <SubTexture name="controls/switch/lb" x="214" y="68" width="12" height="12"/>
-  <SubTexture name="controls/switch/lt" x="202" y="58" width="12" height="12"/>
-  <SubTexture name="controls/switch/p1" x="154" y="58" width="12" height="12"/>
-  <SubTexture name="controls/switch/p2" x="142" y="48" width="12" height="12"/>
-  <SubTexture name="controls/switch/p3" x="130" y="48" width="12" height="12"/>
-  <SubTexture name="controls/switch/p4" x="118" y="48" width="12" height="12"/>
+  <SubTexture name="controls/steam/rb" x="150" y="70" width="12" height="12"/>
+  <SubTexture name="controls/steam/rt" x="90" y="74" width="12" height="12"/>
+  <SubTexture name="controls/steam/start" x="78" y="74" width="12" height="12"/>
+  <SubTexture name="controls/steam/x" x="232" y="32" width="14" height="14"/>
+  <SubTexture name="controls/steam/y" x="218" y="32" width="14" height="14"/>
+  <SubTexture name="controls/switch/a" x="176" y="32" width="14" height="14"/>
+  <SubTexture name="controls/switch/b" x="162" y="32" width="14" height="14"/>
+  <SubTexture name="controls/switch/lb" x="194" y="58" width="12" height="12"/>
+  <SubTexture name="controls/switch/lt" x="182" y="58" width="12" height="12"/>
+  <SubTexture name="controls/switch/p1" x="114" y="60" width="12" height="12"/>
+  <SubTexture name="controls/switch/p2" x="90" y="62" width="12" height="12"/>
+  <SubTexture name="controls/switch/p3" x="78" y="62" width="12" height="12"/>
+  <SubTexture name="controls/switch/p4" x="102" y="60" width="12" height="12"/>
   <SubTexture name="controls/switch/player1" x="130" y="0" width="26" height="18"/>
   <SubTexture name="controls/switch/player2" x="104" y="0" width="26" height="18"/>
   <SubTexture name="controls/switch/player3" x="78" y="0" width="26" height="18"/>
@@ -45,12 +45,12 @@
   <SubTexture name="controls/switch/player6" x="52" y="72" width="26" height="18"/>
   <SubTexture name="controls/switch/player7" x="52" y="54" width="26" height="18"/>
   <SubTexture name="controls/switch/player8" x="52" y="36" width="26" height="18"/>
-  <SubTexture name="controls/switch/rb" x="190" y="58" width="12" height="12"/>
-  <SubTexture name="controls/switch/rt" x="178" y="58" width="12" height="12"/>
-  <SubTexture name="controls/switch/start" x="166" y="58" width="12" height="12"/>
+  <SubTexture name="controls/switch/rb" x="170" y="58" width="12" height="12"/>
+  <SubTexture name="controls/switch/rt" x="138" y="60" width="12" height="12"/>
+  <SubTexture name="controls/switch/start" x="126" y="60" width="12" height="12"/>
   <SubTexture name="controls/switch/stick" x="234" y="0" width="16" height="16"/>
-  <SubTexture name="controls/switch/x" x="108" y="34" width="14" height="14"/>
-  <SubTexture name="controls/switch/y" x="94" y="34" width="14" height="14"/>
+  <SubTexture name="controls/switch/x" x="124" y="34" width="14" height="14"/>
+  <SubTexture name="controls/switch/y" x="110" y="34" width="14" height="14"/>
   <SubTexture name="controls/switchdual/player1" x="26" y="0" width="26" height="18"/>
   <SubTexture name="controls/switchdual/player2" x="0" y="108" width="26" height="18"/>
   <SubTexture name="controls/switchdual/player3" x="0" y="90" width="26" height="18"/>
@@ -67,20 +67,21 @@
   <SubTexture name="controls/switchpro/player6" x="26" y="54" width="26" height="18"/>
   <SubTexture name="controls/switchpro/player7" x="26" y="36" width="26" height="18"/>
   <SubTexture name="controls/switchpro/player8" x="26" y="18" width="26" height="18"/>
-  <SubTexture name="controls/xb360/lb" x="106" y="48" width="12" height="12"/>
-  <SubTexture name="controls/xb360/p1" x="94" y="48" width="12" height="12"/>
-  <SubTexture name="controls/xb360/p2" x="234" y="56" width="12" height="12"/>
-  <SubTexture name="controls/xb360/p3" x="222" y="56" width="12" height="12"/>
-  <SubTexture name="controls/xb360/p4" x="210" y="46" width="12" height="12"/>
-  <SubTexture name="controls/xb360/rb" x="78" y="50" width="12" height="12"/>
-  <SubTexture name="editor/attribute" x="214" y="58" width="7" height="7"/>
-  <SubTexture name="icon/fortrise" x="130" y="18" width="16" height="16"/>
-  <SubTexture name="icon/levelcategoryicon" x="78" y="34" width="16" height="16"/>
-  <SubTexture name="icon/presetAdd" x="174" y="70" width="12" height="12"/>
-  <SubTexture name="icon/presetCustom" x="162" y="70" width="12" height="12"/>
-  <SubTexture name="icon/randomizedSets" x="146" y="32" width="16" height="16"/>
-  <SubTexture name="mmg/0" x="154" y="48" width="8" height="7"/>
-  <SubTexture name="mmg/1" x="186" y="70" width="12" height="7"/>
-  <SubTexture name="mmg/2" x="246" y="56" width="6" height="7"/>
-  <SubTexture name="mmg/3" x="222" y="46" width="6" height="7"/>
+  <SubTexture name="controls/xb360/lb" x="158" y="58" width="12" height="12"/>
+  <SubTexture name="controls/xb360/p1" x="222" y="46" width="12" height="12"/>
+  <SubTexture name="controls/xb360/p2" x="210" y="46" width="12" height="12"/>
+  <SubTexture name="controls/xb360/p3" x="198" y="46" width="12" height="12"/>
+  <SubTexture name="controls/xb360/p4" x="186" y="46" width="12" height="12"/>
+  <SubTexture name="controls/xb360/rb" x="234" y="46" width="12" height="12"/>
+  <SubTexture name="editor/attribute" x="150" y="60" width="7" height="7"/>
+  <SubTexture name="icon/fortrise" x="146" y="32" width="16" height="16"/>
+  <SubTexture name="icon/levelcategoryicon" x="94" y="34" width="16" height="16"/>
+  <SubTexture name="icon/placeholdericon" x="130" y="18" width="16" height="16"/>
+  <SubTexture name="icon/presetAdd" x="138" y="72" width="12" height="12"/>
+  <SubTexture name="icon/presetCustom" x="126" y="72" width="12" height="12"/>
+  <SubTexture name="icon/randomizedSets" x="78" y="34" width="16" height="16"/>
+  <SubTexture name="mmg/0" x="102" y="50" width="8" height="7"/>
+  <SubTexture name="mmg/1" x="150" y="82" width="12" height="7"/>
+  <SubTexture name="mmg/2" x="138" y="41" width="6" height="7"/>
+  <SubTexture name="mmg/3" x="138" y="34" width="6" height="7"/>
 </TextureAtlas>

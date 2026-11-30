@@ -24,6 +24,11 @@ public class patch_VersusModeButton : VersusModeButton
         modeSelect = [Modes.LastManStanding, Modes.HeadHunters, Modes.TeamDeathmatch];
         foreach (var gamemode in GameModeRegistry.VersusGameModes)
         {
+            if (gamemode.VersusGameMode.IsHidden)
+            {
+                continue;
+            }
+
             modeSelect.Add(gamemode.Modes);
         }
     }
