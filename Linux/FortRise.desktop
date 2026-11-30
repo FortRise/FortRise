@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FortRise
+Comment=Mod loader for TowerFall
+Exec=@EXEC@
+Path=@PATH@
+Icon=FortRise
+Terminal=false
+Categories=Game;

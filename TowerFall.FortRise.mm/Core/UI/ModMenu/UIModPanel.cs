@@ -178,7 +178,7 @@ internal class UIModPanel : MenuItem
             }
             else
             {
-                this.icon = TFGame.MenuAtlas["variants/noArrows"];
+                this.icon = TFGame.MenuAtlas["icon/placeholdericon"];
             }
         }
     }

@@ -43,14 +43,17 @@ You can directly install mods here in [Gamebanana](https://gamebanana.com/games/
 ## Compiling FortRise
 + If you haven't already, install .NET 10.0 SDK.
 + Clone the FortRise repo recursively (must include submodules) in a CLI or in your IDE.
-+ Restore the nuget packages.
-+ Run the `./setup.sh` and wait for it to build. (Some packages might fail, but that is expected).
-+ + (Help Wanted): translate the script into batch file with proper testing.
++ Build the project.
+The output will be put in .bin directory, for full binary, run `./build/build.py`.
 
 
-## Additional Credits
+## Credits
 + [Shockah](https://github.com/Shockah) ([Nickel](https://github.com/Shockah/Nickel) mod loader) - For the inspiration with the registry pattern.
 + DRSkipper - For Maddy text splash screen.
-+ Challengin' Chuck
-+ strongsand
++ Dyenamite - for the FortRise icon, and banner artworks.
 + Leo - for fixed time step logic
+
+## Additional Credits
++ Challengin' Chuck
++ Ralidon
++ strongsand

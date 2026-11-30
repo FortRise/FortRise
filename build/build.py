@@ -2,6 +2,7 @@
 
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 from shutil import rmtree
 from time import sleep
@@ -19,6 +20,7 @@ INTERNALS_DIR = Path(f".bin/{DOTNET_VERSION}/Internals")
 INTERNALS_DEST_DIR = ARTIFACTS / "Internals"
 IMGUI_RUNTIMES = Path(f"InternalMods/FortRise.ImGui/bin/Release/{DOTNET_VERSION}/runtimes")
 MAC_APP = ARTIFACTS / "FortRise.app"
+LINUX_DIR = Path("Linux")
 
 
 def artifact(rid: str) -> Path:
@@ -39,6 +41,26 @@ def copy_contents(src: Path, dest: Path):
             shutil.copytree(child, dest / child.name, dirs_exist_ok=True)
         else:
             shutil.copy2(child, dest / child.name)
+
+
+def stage_linux(dest: Path):
+    apps = dest / "usr" / "share" / "applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(LINUX_DIR / "FortRise.desktop", apps / "FortRise.desktop")
+
+    for icon in (LINUX_DIR / "icons").glob("*.png"):
+        icon_dir = dest / "usr" / "share" / "icons" / "hicolor" / icon.stem / "apps"
+        icon_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(icon, icon_dir / "FortRise.png")
+
+    shutil.copy2(LINUX_DIR / "install.sh", dest / "install.sh")
+    (dest / "install.sh").chmod(0o755)
+
+
+def zip_dir(src: Path, out: Path):
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(src.rglob("*")):
+            zf.write(path, path.relative_to(src))
 
 
 def clean_internal_bins():
@@ -89,9 +111,11 @@ for rid in RIDS:
         remove(unmanaged / "osx-x64")
         osx.rename(unmanaged / "osx-x64")
 
+stage_linux(artifact("linux-x64"))
+
 print("Zipping all artifacts")
-for rid in ["win-x64", "linux-x64"]:
-    shutil.make_archive(str(artifact(rid)), "zip", root_dir=artifact(rid), base_dir="FortRise")
+shutil.make_archive(str(artifact("win-x64")), "zip", root_dir=artifact("win-x64"), base_dir="FortRise")
+zip_dir(artifact("linux-x64"), artifact("linux-x64").with_name(artifact("linux-x64").name + ".zip"))
 
 remove(MAC_APP)
 copy_contents(Path("MacOS/Contents"), MAC_APP / "Contents")
