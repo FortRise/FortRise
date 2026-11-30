@@ -34,6 +34,9 @@ namespace TowerFall
 
     public partial class patch_TFGame : TFGame
     {
+  		private static string LOADLOG_FILE;
+		private static bool LoadLogOpen;
+
         private static string FILENAME;
         public static bool SoundLoaded;
 
@@ -580,6 +583,20 @@ namespace TowerFall
 
                 process.Start();
             }
+        }
+
+        [MonoModReplace]
+        public static void StartLoadLog()
+        {
+            using (var textWriter = new StreamWriter(LOADLOG_FILE, false))
+            {
+                textWriter.WriteLine("FortRise Loading Log");
+                textWriter.WriteLine("Discord: https://discord.gg/bsvsURxhRu");
+                textWriter.WriteLine(RiseCore.FortRiseVersion);
+                textWriter.WriteLine("----------------------------------------------");
+            }
+
+            LoadLogOpen = true;
         }
 
         [MonoModIfFlag("OS:NotWindows")]
