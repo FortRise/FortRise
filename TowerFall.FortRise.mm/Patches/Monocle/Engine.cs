@@ -200,6 +200,28 @@ namespace Monocle
             NotificationManager.Instance.Update((float)gameTime.ElapsedGameTime.TotalSeconds);
         }
 
+        private bool musicPausedByFocus;
+
+        protected override void OnDeactivated(object sender, EventArgs args)
+        {
+            base.OnDeactivated(sender, args);
+            if (FortRiseModule.Settings.PauseMusicWhenUnfocused)
+            {
+                patch_Music.Pause();
+                musicPausedByFocus = true;
+            }
+        }
+
+        protected override void OnActivated(object sender, EventArgs args)
+        {
+            base.OnActivated(sender, args);
+            if (musicPausedByFocus)
+            {
+                patch_Music.Resume();
+                musicPausedByFocus = false;
+            }
+        }
+
         protected override void Dispose(bool disposing)
         {
             // make sure to unbind all rendertarget first

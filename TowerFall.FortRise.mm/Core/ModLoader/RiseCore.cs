@@ -40,7 +40,7 @@ public static partial class RiseCore
     public static string GameChecksum { get; internal set; }
 
 
-    internal static Mod FortRiseModule;
+    internal static FortRiseModule FortRiseModule;
     internal static ModuleManager ModuleManager;
     internal static NotificationManager NotificationManager;
     internal static readonly HashAlgorithm ChecksumHasher = XXHash64.Create();
@@ -63,7 +63,11 @@ public static partial class RiseCore
     public static bool IsSteam { get; internal set; }
 
     public static bool NoIntro { get; private set; }
-    public static bool NoAutoPause { get; private set; }
+    public static bool NoAutoPause
+    {
+        get => FortRiseModule.Settings.NoAutoPause;
+        private set => FortRiseModule.Settings.NoAutoPause = value;
+    }
     public static bool DumpResources { get; private set; }
     public static bool HotReloadMods { get; private set; }
     internal static string[] ApplicationArgs;
@@ -226,7 +230,6 @@ public static partial class RiseCore
                 ; Lines starting with ; are ignored
 
                 ;--nointro
-                ;--no-auto-pause
                 ;--use-scancodes
                 ;--hot-reload
                 """
@@ -242,9 +245,6 @@ public static partial class RiseCore
             {
                 case "--verbose":
                     Logger.Verbosity = Logger.LogLevel.Assert;
-                    break;
-                case "--no-auto-pause":
-                    NoAutoPause = true;
                     break;
                 case "--dump-resources":
                     DumpResources = true;

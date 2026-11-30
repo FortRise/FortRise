@@ -29,6 +29,8 @@ internal sealed class FortRiseModuleSettings : ModuleSettings
     public bool TripleBufferedVsync { get; set; } = false;
     public bool AskForUpdates { get; set; } = true;
     public bool AskForModUpdates { get; set; } = true;
+    public bool NoAutoPause { get; set; }
+    public bool PauseMusicWhenUnfocused { get; set; }
 
 
     public override void Create(ISettingsCreate settings)
@@ -47,6 +49,9 @@ internal sealed class FortRiseModuleSettings : ModuleSettings
 
         settings.CreateOnOff("Ask For Mod Updates", AskForModUpdates, (x) => AskForModUpdates = x,
             "ASKS TO UPDATE MODS AT THE TITLE SCREEN WHEN NEW VERSIONS ARE AVAILABLE");
+
+        settings.CreateOnOff("No Auto Pause", NoAutoPause, (x) => NoAutoPause = x);
+        settings.CreateOnOff("Pause Music When Unfocused", PauseMusicWhenUnfocused, (x) => PauseMusicWhenUnfocused = x);
 
         if (Engine.Instance.Scene is MainMenu menu)
         {

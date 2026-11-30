@@ -95,12 +95,14 @@ public static class patch_Music
 
     public static void Pause()
     {
-        music1Slot.Pause();
+        music1Slot?.Pause();
+        music2Slot?.Pause();
     }
 
     public static void Resume()
     {
-        music1Slot.Resume();
+        music1Slot?.Resume();
+        music2Slot?.Resume();
     }
 
     private static void PlayInternal(string filepath, bool looping, bool immediate = false)

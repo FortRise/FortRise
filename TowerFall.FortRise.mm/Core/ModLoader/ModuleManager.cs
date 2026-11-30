@@ -689,7 +689,7 @@ internal partial class ModuleManager
         LogPatches();
     }
 
-    internal Mod CreateFortRiseModule()
+    internal FortRiseModule CreateFortRiseModule()
     {
         var fortRiseMetadata = new ModuleMetadata()
         {
