@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection.Emit;
 using HarmonyLib;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,8 @@ internal sealed class ImGuiModule : Mod
     private RenderTarget2D? gameTexture;
     private IntPtr gameTextureID;
     private bool gameFocused;
+    private RenderTarget2D? editorTarget;
+    private bool editorRedirected;
 
     private static readonly BlendState OpaqueColorOnly = new()
     {
@@ -36,6 +39,11 @@ internal sealed class ImGuiModule : Mod
 
         context.Harmony.Patch(
             AccessTools.DeclaredMethod(typeof(Engine), "Draw"),
+            transpiler: new HarmonyMethod(Engine_Draw_Transpiler)
+        );
+
+        context.Harmony.Patch(
+            AccessTools.DeclaredMethod(typeof(TowerFall.TFGame), "Draw"),
             postfix: new HarmonyMethod(Engine_Draw_Postfix)
         );
 
@@ -54,6 +62,8 @@ internal sealed class ImGuiModule : Mod
             prefix: new HarmonyMethod(MInput_Update_Prefix),
             postfix: new HarmonyMethod(MInput_Update_Postfix)
         );
+
+        ErrorScene.Patch(context.Harmony);
 
         TabItemManager.Instance.Register(new DebugTab());
         TabItemManager.Instance.Register(new ArrowTab());
@@ -85,6 +95,7 @@ internal sealed class ImGuiModule : Mod
 
     public ImGuiSettings Settings => Instance.GetSettings<ImGuiSettings>()!;
     public static ImGuiModule Instance { get; private set; } = null!;
+    internal ImGuiRenderer? Renderer => renderer;
 
     public override ModuleSettings? CreateSettings()
     {
@@ -136,7 +147,7 @@ internal sealed class ImGuiModule : Mod
     private void RenderGameWindow(ImGuiRenderer renderer, uint dockID)
     {
         var device = Engine.Instance.GraphicsDevice;
-        var source = Engine.Instance.Screen.RenderTarget;
+        RenderTarget2D source = editorRedirected ? editorTarget! : Engine.Instance.Screen.RenderTarget;
         if (gameTexture == null || gameTexture.Width != source.Width || gameTexture.Height != source.Height)
         {
             if (gameTexture != null)
@@ -181,10 +192,52 @@ internal sealed class ImGuiModule : Mod
         return !ImGuiModule.Instance.Settings.IsEnabled;
     }
 
+    private static IEnumerable<CodeInstruction> Engine_Draw_Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var setRenderTarget = AccessTools.DeclaredMethod(typeof(GraphicsDevice), nameof(GraphicsDevice.SetRenderTarget), [typeof(RenderTarget2D)]);
+        return new CodeMatcher(instructions)
+            .MatchStartForward(
+                new CodeMatch(OpCodes.Ldnull),
+                new CodeMatch(OpCodes.Callvirt, setRenderTarget)
+            )
+            .ThrowIfInvalid("Could not find SetRenderTarget(null) in Engine.Draw")
+            .SetInstruction(new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(ImGuiModule), nameof(GetBackBufferTarget))))
+            .InstructionEnumeration();
+    }
+
+    private static RenderTarget2D? GetBackBufferTarget()
+    {
+        var instance = ImGuiModule.Instance;
+        instance.editorRedirected = instance.Settings.IsEnabled
+            && instance.Settings.EditorMode
+            && instance.renderer != null
+            && Engine.Instance.Commands.Open;
+
+        if (!instance.editorRedirected)
+        {
+            return null;
+        }
+
+        var device = Engine.Instance.GraphicsDevice;
+        var pp = device.PresentationParameters;
+        if (instance.editorTarget == null || instance.editorTarget.Width != pp.BackBufferWidth || instance.editorTarget.Height != pp.BackBufferHeight)
+        {
+            instance.editorTarget?.Dispose();
+            instance.editorTarget = new RenderTarget2D(device, pp.BackBufferWidth, pp.BackBufferHeight);
+        }
+        return instance.editorTarget;
+    }
+
     private static void Engine_Draw_Postfix(Engine __instance, GameTime gameTime)
     {
-        if (!ImGuiModule.Instance.Settings.IsEnabled)
+        if (ImGuiModule.Instance.editorRedirected)
         {
+            __instance.GraphicsDevice.SetRenderTarget(null);
+        }
+
+        if (!ImGuiModule.Instance.Settings.IsEnabled || ErrorScene.Active)
+        {
+            ImGuiModule.Instance.editorRedirected = false;
             return;
         }
         var renderer = ImGuiModule.Instance.renderer;
@@ -195,10 +248,6 @@ internal sealed class ImGuiModule : Mod
                 ImGuiModule.Instance.mouseOpened = __instance.IsMouseVisible;
             }
 
-            if (gameTime.ElapsedGameTime == TimeSpan.Zero) // prevents crash when moving a window
-            {
-                goto SKIP;
-            }
             renderer.BeforeLayout(gameTime);
             var settings = ImGuiModule.Instance.Settings;
             bool editorMode = settings.EditorMode;
@@ -274,7 +323,6 @@ internal sealed class ImGuiModule : Mod
                 __instance.GraphicsDevice.Clear(Color.Black);
             }
 
-            SKIP:
             renderer.AfterLayout();
             ImGuiModule.Instance.imguiOpened = true;
         }
@@ -288,5 +336,7 @@ internal sealed class ImGuiModule : Mod
         {
             __instance.IsMouseVisible = true;
         }
+
+        ImGuiModule.Instance.editorRedirected = false;
     }
 }

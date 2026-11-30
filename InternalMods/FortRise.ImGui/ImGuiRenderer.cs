@@ -124,11 +124,24 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
     /// </summary>
     public void BeforeLayout(GameTime gameTime)
     {
-        ImGui.GetIO().DeltaTime = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        float deltaTime = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        ImGui.GetIO().DeltaTime = deltaTime > 0f ? deltaTime : 1f / 60f;
 
         UpdateInput();
 
         ImGui.NewFrame();
+        InFrame = true;
+    }
+
+    public bool InFrame { get; private set; }
+
+    public void AbortFrame()
+    {
+        if (InFrame)
+        {
+            ImGui.EndFrame();
+            InFrame = false;
+        }
     }
 
     /// <summary>
@@ -137,6 +150,7 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
     public void AfterLayout()
     {
         ImGui.Render();
+        InFrame = false;
 
         unsafe { RenderDrawData(ImGui.GetDrawData()); }
     }
@@ -307,7 +321,7 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
         _graphicsDevice.BlendFactor = Color.White;
         _graphicsDevice.BlendState = BlendState.NonPremultiplied;
         _graphicsDevice.RasterizerState = _rasterizerState;
-        _graphicsDevice.DepthStencilState = DepthStencilState.DepthRead;
+        _graphicsDevice.DepthStencilState = DepthStencilState.None;
 
         // Handle cases of screen coordinates != from framebuffer coordinates (e.g. retina displays)
         drawData.ScaleClipRects(ImGui.GetIO().DisplayFramebufferScale);

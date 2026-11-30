@@ -64,7 +64,6 @@ public static partial class RiseCore
 
     public static bool NoIntro { get; private set; }
     public static bool NoAutoPause { get; private set; }
-    public static bool NoErrorScene { get; private set; }
     public static bool DumpResources { get; private set; }
     public static bool HotReloadMods { get; private set; }
     internal static string[] ApplicationArgs;
@@ -104,7 +103,7 @@ public static partial class RiseCore
 
     internal static void Start()
     {
-        RiseCore.Flags();   
+        RiseCore.Flags();
 
         ModuleManager = new ModuleManager(logger, loggerFactory);
         GameRootPath = Path.GetDirectoryName(typeof(TFGame).Assembly.Location);
@@ -414,7 +413,7 @@ public static partial class RiseCore
     internal static void LogTotalModsLoaded()
     {
         logger.LogInformation(
-            "{modsCount} total of mods loaded.", 
+            "{modsCount} total of mods loaded.",
             ModuleManager.Mods.Count
         );
     }
