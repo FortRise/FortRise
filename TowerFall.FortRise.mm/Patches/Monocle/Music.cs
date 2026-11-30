@@ -7,10 +7,10 @@ using MonoMod;
 
 namespace Monocle;
 
-public static class patch_Music 
+public static class patch_Music
 {
     public record struct Queue(string MusicPath, bool IsLooping);
-    
+
     private static List<Queue> musicAwaiter;
     private static SoundBank soundBank;
     private static WaveBank waveBank;
@@ -27,13 +27,13 @@ public static class patch_Music
     private static string music1Name;
     private static string music2Name;
 
-    public static AudioCategory AudioCategory 
+    public static AudioCategory AudioCategory
     {
         get => audioCategory;
         set => audioCategory = value;
     }
 
-    public static string CurrentSong 
+    public static string CurrentSong
     {
         [MonoModReplace]
         get => currentSong;
@@ -42,7 +42,7 @@ public static class patch_Music
     }
 
     [MonoModReplace]
-    internal static void Initialize() 
+    internal static void Initialize()
     {
         try
         {
@@ -77,7 +77,7 @@ public static class patch_Music
     }
 
     [MonoModReplace]
-    public static void Play(string filepath, bool looping) 
+    public static void Play(string filepath, bool looping)
     {
         if (currentSong == filepath)
         {
@@ -93,21 +93,31 @@ public static class patch_Music
         PlayInternal(filepath, looping);
     }
 
-    private static void PlayInternal(string filepath, bool looping, bool immediate = false) 
+    public static void Pause()
+    {
+        music1Slot.Pause();
+    }
+
+    public static void Resume()
+    {
+        music1Slot.Resume();
+    }
+
+    private static void PlayInternal(string filepath, bool looping, bool immediate = false)
     {
         //if (!fromCue)
         //{
         //    Stop();
         //}
         var audioSystem = GetMusicSystemFromExtension(filepath);
-        if (audioSystem != null) 
+        if (audioSystem != null)
         {
             fromCue = audioSystem.GetType() == typeof(VanillaMusicSystem);
             if (immediate)
             {
                 PlayMusicImmediate(audioSystem, filepath, looping);
             }
-            else 
+            else
             {
                 PlayMusic(audioSystem, filepath, looping);
             }
@@ -122,21 +132,21 @@ public static class patch_Music
     }
 
     [MonoModReplace]
-    public static void PlayImmediate(string filepath, bool looping) 
+    public static void PlayImmediate(string filepath, bool looping)
     {
-        if (audioEngine == null || Music.CurrentSong == filepath) 
+        if (audioEngine == null || Music.CurrentSong == filepath)
         {
             return;
         }
-        
+
         audioCategory.Stop(AudioStopOptions.Immediate);
         StopMusic(AudioStopOptions.Immediate);
-        
+
         PlayInternal(filepath, looping, true);
     }
 
     [MonoModReplace]
-    public static void Stop() 
+    public static void Stop()
     {
         StopMusic(AudioStopOptions.AsAuthored);
         currentSong = null;
@@ -177,12 +187,12 @@ public static class patch_Music
         return audioEngine;
     }
 
-    internal static SoundBank InternalAccessSoundBank() 
+    internal static SoundBank InternalAccessSoundBank()
     {
         return soundBank;
     }
 
-    internal static AudioCategory InternalAccessAudioCategory() 
+    internal static AudioCategory InternalAccessAudioCategory()
     {
         return audioCategory;
     }
@@ -228,7 +238,7 @@ public static class patch_Music
     }
 
 
-    public static bool TryGetTrackMap(string name, out TrackInfo info) 
+    public static bool TryGetTrackMap(string name, out TrackInfo info)
     {
         if (TrackMap.TryGetValue(name, out info))
         {
@@ -238,7 +248,7 @@ public static class patch_Music
         return false;
     }
 
-    public static void PlayMusic(IMusicSystem system, string name, bool looping) 
+    public static void PlayMusic(IMusicSystem system, string name, bool looping)
     {
         music2Slot = music1Slot;
         music1Slot = system;
@@ -257,14 +267,14 @@ public static class patch_Music
         {
             CrossFadePlay(music2Slot, music1Slot);
         }
-        else 
+        else
         {
             music1Slot.Timer = 1.0f;
             music1Slot.StateEffect = StateEffect.Immediate;
         }
     }
 
-    public static void PlayMusicImmediate(IMusicSystem system, string name, bool looping) 
+    public static void PlayMusicImmediate(IMusicSystem system, string name, bool looping)
     {
         system.Play(name, looping);
         music2Slot = music1Slot;
@@ -282,7 +292,7 @@ public static class patch_Music
         music1Slot.StateEffect = StateEffect.Immediate;
     }
 
-    public static IMusicSystem GetMusicSystemFromExtension(string trackInfoID) 
+    public static IMusicSystem GetMusicSystemFromExtension(string trackInfoID)
     {
         if (TryGetTrackMap(trackInfoID, out TrackInfo info))
         {
@@ -292,7 +302,7 @@ public static class patch_Music
         return AudioSystems[".vanilla"];
     }
 
-    public static IMusicSystem GetMusicSystemFromExtension(IResourceInfo info) 
+    public static IMusicSystem GetMusicSystemFromExtension(IResourceInfo info)
     {
         if (info.ResourceType == typeof(ResourceTypeOggFile))
         {
@@ -308,7 +318,7 @@ public static class patch_Music
         return AudioSystems[".vanilla"];
     }
 
-    public static void StopMusic(AudioStopOptions options) 
+    public static void StopMusic(AudioStopOptions options)
     {
         music1Slot?.Stop(options);
         music1Slot = null;
@@ -332,7 +342,7 @@ public static class patch_Music
 }
 
 
-public static class MusicExt 
+public static class MusicExt
 {
     extension(Music)
     {
@@ -349,5 +359,5 @@ public static class MusicExt
 
     [Obsolete("Use Music.AudioCategory property instead")]
     public static AudioCategory GetAudioCategory() => Music.AudioCategory;
-    
+
 }
