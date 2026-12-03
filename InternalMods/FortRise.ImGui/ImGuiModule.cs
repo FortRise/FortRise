@@ -326,10 +326,10 @@ internal sealed class ImGuiModule : Mod
             renderer.AfterLayout();
             ImGuiModule.Instance.imguiOpened = true;
         }
-        else
+        else if (ImGuiModule.Instance.imguiOpened)
         {
             ImGuiModule.Instance.imguiOpened = false;
-            __instance.IsMouseVisible = ImGuiModule.Instance.imguiOpened;
+            __instance.IsMouseVisible = ImGuiModule.Instance.mouseOpened;
         }
 
         if (ImGuiModule.Instance.imguiOpened)
