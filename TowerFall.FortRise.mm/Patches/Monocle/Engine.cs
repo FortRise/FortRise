@@ -10,7 +10,7 @@ using MonoMod.Cil;
 using MonoMod.Utils;
 using TowerFall;
 
-namespace Monocle 
+namespace Monocle
 {
     public class patch_Engine : Engine
     {
@@ -100,23 +100,26 @@ namespace Monocle
             private set {}
         }
 
+        private Option<float> musicVolumeNonMuted;
+        private Option<float> sfxVolumeNonMuted;
+
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<IsFixedTimeStep>k__BackingField")]
         private static extern ref bool backingField_IsFixedTimeStep(Game game);
-        
+
         public patch_Engine(int width, int height, float scale, string windowTitle) : base(width, height, scale, windowTitle)
         {
         }
 
         [MonoModLinkTo("Microsoft.Xna.Framework.Game", "System.Void Initialize()")]
         [MonoModIgnore]
-        protected void base_Initialize() 
+        protected void base_Initialize()
         {
             base.Initialize();
         }
 
         [MonoModLinkTo("Microsoft.Xna.Framework.Game", "System.Void Update(Microsoft.Xna.Framework.GameTime)")]
         [MonoModIgnore]
-        protected void base_Update(GameTime gameTime) 
+        protected void base_Update(GameTime gameTime)
         {
             base.Update(gameTime);
         }
@@ -129,7 +132,7 @@ namespace Monocle
                 backingField_IsFixedTimeStep(this) = true;
                 Instance.TargetElapsedTime = TimeSpan.FromSeconds(1.0f / 240f);
             }
-            else 
+            else
             {
                 backingField_IsFixedTimeStep(this) = false;
                 // DO NOT TOUCH THIS
@@ -138,7 +141,7 @@ namespace Monocle
         }
 
         [MonoModReplace]
-        protected override void Initialize() 
+        protected override void Initialize()
         {
             base_Initialize();
             Graphics.DeviceReset += OnGraphicsReset;
@@ -200,25 +203,34 @@ namespace Monocle
             NotificationManager.Instance.Update((float)gameTime.ElapsedGameTime.TotalSeconds);
         }
 
-        private bool musicPausedByFocus;
-
         protected override void OnDeactivated(object sender, EventArgs args)
         {
             base.OnDeactivated(sender, args);
-            if (FortRiseModule.Settings.PauseMusicWhenUnfocused)
+            if (FortRiseModule.Settings.MuteMusicWhenUnfocused && !musicVolumeNonMuted.HasValue)
             {
-                patch_Music.Pause();
-                musicPausedByFocus = true;
+                musicVolumeNonMuted = Music.MasterVolume;
+                Music.MasterVolume = 0f;
+            }
+            if (FortRiseModule.Settings.MuteSFXWhenUnfocused && !sfxVolumeNonMuted.HasValue)
+            {
+                sfxVolumeNonMuted = Audio.MasterVolume;
+                Audio.MasterVolume = 0f;
             }
         }
 
         protected override void OnActivated(object sender, EventArgs args)
         {
             base.OnActivated(sender, args);
-            if (musicPausedByFocus)
+            if (musicVolumeNonMuted.TryGetValue(out var value))
             {
-                patch_Music.Resume();
-                musicPausedByFocus = false;
+                Music.MasterVolume = value;
+                musicVolumeNonMuted = Option<float>.None();
+            }
+
+            if (sfxVolumeNonMuted.TryGetValue(out value))
+            {
+                Audio.MasterVolume = value;
+                sfxVolumeNonMuted = Option<float>.None();
             }
         }
 
@@ -238,10 +250,10 @@ namespace Monocle
         public static void RenderNotifications()
         {
             Monocle.Draw.SpriteBatch.Begin(
-                SpriteSortMode.Deferred, 
-                BlendState.AlphaBlend, 
-                SamplerState.PointClamp, 
-                DepthStencilState.None, 
+                SpriteSortMode.Deferred,
+                BlendState.AlphaBlend,
+                SamplerState.PointClamp,
+                DepthStencilState.None,
                 RasterizerState.CullNone
             );
 
@@ -288,14 +300,14 @@ namespace Monocle
     }
 }
 
-namespace MonoMod 
+namespace MonoMod
 {
     [MonoModCustomMethodAttribute(nameof(MonoModRules.PatchEngineDraw))]
     internal class PatchEngineDraw : Attribute {}
 
     internal static partial class MonoModRules
     {
-        public static void PatchEngineDraw(ILContext ctx, CustomAttribute attrib) 
+        public static void PatchEngineDraw(ILContext ctx, CustomAttribute attrib)
         {
             var RenderNotification = ctx.Method.DeclaringType.FindMethod("System.Void RenderNotifications()");
             var cursor = new ILCursor(ctx);
@@ -305,4 +317,3 @@ namespace MonoMod
         }
     }
 }
-
