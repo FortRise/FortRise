@@ -1,6 +1,7 @@
 using System;
 using FortRise.Forms;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using Monocle;
 using MonoMod;
 
@@ -27,6 +28,7 @@ public class patch_EditorScene : EditorScene
     private bool hasBegun;
     private bool refreshed;
     public int OnActorLayer { get; set; }
+    public bool EditingSolidTiles { get; private set; }
     public patch_EditorScene(Tower tower) : base(tower)
     {
     }
@@ -42,6 +44,38 @@ public class patch_EditorScene : EditorScene
         {
             RebuildActorSelector(false, hasBegunBefore);
         }
+
+        if (!hasBegunBefore)
+        {
+            var detailTilesetButton = new DetailTilesetButton(LevelUIPosition + new Vector2(325f, 492f));
+            Add(detailTilesetButton);
+            RegisterHotkey(detailTilesetButton, Keys.Tab, false, false);
+        }
+    }
+
+    public TilesetData GetDetailTileset()
+    {
+        return EditingSolidTiles ? GetEditingTileset() : GetEditingBGTileset();
+    }
+
+    public void SetEditingSolidTiles(bool solid)
+    {
+        EditingSolidTiles = solid;
+        ((patch_Level)CurrentLevel).SetSolidTilesMode(solid);
+        TilesLayerUI.SetLevel(CurrentLevel);
+        TilesLayerUI.RefreshTileset();
+        TileSelector.RefreshTileset();
+        TilesBrush = default;
+    }
+
+    [Prefix(nameof(SetLevel))]
+    private void SetLevel_Prefix(Level level)
+    {
+        if (CurrentLevel is patch_Level previous)
+        {
+            previous.SetSolidTilesMode(false);
+        }
+        ((patch_Level)level).SetSolidTilesMode(EditingSolidTiles);
     }
 
 

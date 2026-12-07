@@ -22,7 +22,7 @@ public static class XNAFileDialog
             return;
         }
 
-        if ((IntPtr)(*(byte*)filelist) == IntPtr.Zero) 
+        if (*(IntPtr*)filelist == IntPtr.Zero) 
         {
 			isDialogOpened = false;
             return;

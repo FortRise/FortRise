@@ -37,6 +37,7 @@ public class patch_Actor : Actor
     public List<Vector2> Nodes;
     public Dictionary<string, string> Attributes;
     public bool AttributeMoused;
+    public bool LastNodeMoused;
 
     public bool Invalid;
 
@@ -81,8 +82,8 @@ public class patch_Actor : Actor
         Width = actor.Width;
         Height = actor.Height;
         Node = actor.Node;
-        Nodes = actor.Nodes;
-        Attributes = actor.Attributes;
+        Nodes = actor.Nodes is null ? null : [..actor.Nodes];
+        Attributes = actor.Attributes is null ? null : new(actor.Attributes);
     }
 
     [MonoModConstructor]
@@ -131,7 +132,7 @@ public class patch_Actor : Actor
 
         if (Data.Attributes is {})
         {
-            Attributes = [];
+            Attributes = new(Data.Attributes);
             foreach (XmlAttribute attr in xml.Attributes)
             {
                 if (attr.Name is "x" or "y" or "width" or "height")
@@ -139,7 +140,7 @@ public class patch_Actor : Actor
                     continue;
                 }
 
-                Attributes.Add(attr.Name, attr.Value);
+                Attributes[attr.Name] = attr.Value;
             }
         }
     }
@@ -252,14 +253,15 @@ public class patch_Actor : Actor
             Height = Height
         };
 
+        if (Attributes is not null)
+        {
+            actor.Attributes = new(Attributes);
+        }
+
         if (Data.HasNode)
         {
             actor.Nodes = [..Nodes];
-            for (int i = 0; i < actor.Nodes.Count; i += 1)
-            {
-                var node = actor.Nodes[i];
-                actor.Nodes[i] = new Vector2(160f + (160f - node.X), node.Y);
-            }
+            actor.MirrorNodesX();
         }
 
         return actor;
@@ -301,29 +303,23 @@ public class patch_Actor : Actor
             }
         }
 
-        if (Data.HasNode)
+        if (Data.HasNode && Nodes is { Count: > 0 })
         {
-            if (Nodes is { Count: > 0 })
+            Vector2 previousNode = Position;
+            for (int i = 0; i < Nodes.Count; i += 1)
             {
-                Vector2 previousNode = Position;
-                foreach (var node in Nodes)
-                {
-                    int idx = Nodes.IndexOf(node);
-                    Color color = NodeMoused ? Color.Lime : Color.White;
-                    float scale = NodeMoused ? 1.5f : 1f;
-                    if (idx == Nodes.Count - 1)
-                    {
-                        Draw.TextureCentered(
-                            TFGame.EditorAtlas["node"], 
-                            node + new Vector2(Width / 2, (float)(-(float)Height / 2)), color, scale, 0f);
-                    }
-
-
-                    DrawActor(this, node, alpha * 0.5f);
-                    Draw.Line(previousNode, node, Color.Lime * alpha * 0.3f);
-                    previousNode = node;
-                }
+                var node = Nodes[i];
+                DrawActor(this, node, alpha * 0.5f);
+                Draw.Line(previousNode, node, Color.Lime * alpha * 0.3f);
+                previousNode = node;
             }
+
+            var lastNode = Nodes[^1];
+            Color color = LastNodeMoused ? Color.Lime : (CanAddNode ? Color.White : Color.Gray);
+            float scale = LastNodeMoused ? 1.5f : 1f;
+            Draw.TextureCentered(
+                TFGame.EditorAtlas["node"],
+                lastNode + new Vector2(Width / 2, -(Height / 2)), color, scale, 0f);
         }
     }
 
@@ -424,6 +420,49 @@ public class patch_Actor : Actor
             {
                 Nodes[0] = node;
             }
+            Node = node;
+        }
+    }
+
+    public bool CanAddNode => Data.MaxNodes <= 0 || Nodes is null || Nodes.Count < Data.MaxNodes;
+
+    internal Vector2[] CopyNodes() => Nodes is null ? null : [..Nodes];
+
+    internal void SetNodesWithOffset(Vector2[] from, Vector2 offset)
+    {
+        if (Nodes is null || from is null)
+        {
+            return;
+        }
+
+        Nodes.Clear();
+        foreach (var node in from)
+        {
+            Nodes.Add(EnforceBounds(node + offset));
+        }
+
+        if (Nodes.Count > 0)
+        {
+            Node = Nodes[0];
+        }
+    }
+
+    internal void MirrorNodesX()
+    {
+        if (Nodes is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < Nodes.Count; i += 1)
+        {
+            var node = Nodes[i];
+            Nodes[i] = new Vector2(160f + (160f - node.X), node.Y);
+        }
+
+        if (Nodes.Count > 0)
+        {
+            Node = Nodes[0];
         }
     }
 

@@ -57,9 +57,12 @@ public class patch_ActorsLayerUI : ActorsLayerUI
                         MousedActor.ResizeMoused = true;
                         goto EXIT;
                     case patch_Actor.MouseMode.Node:
-                    case patch_Actor.MouseMode.NodeExtended:
                         MousedActor = (patch_Actor)Level.ActorsLayer.Actors[i];
                         MousedActor.NodeMoused = true;
+                        goto EXIT;
+                    case patch_Actor.MouseMode.NodeExtended:
+                        MousedActor = (patch_Actor)Level.ActorsLayer.Actors[i];
+                        MousedActor.LastNodeMoused = true;
                         goto EXIT;
                     case patch_Actor.MouseMode.Attribute:
                         MousedActor = (patch_Actor)Level.ActorsLayer.Actors[i];
@@ -67,9 +70,7 @@ public class patch_ActorsLayerUI : ActorsLayerUI
                         goto EXIT;
                 }
 
-                Level.ActorsLayer.Actors[i].ResizeMoused = false;
-                Level.ActorsLayer.Actors[i].NodeMoused = false;
-                (Level.ActorsLayer.Actors[i] as patch_Actor).AttributeMoused = false;
+                ClearMoused((patch_Actor)Level.ActorsLayer.Actors[i]);
                 if (mouseMode == patch_Actor.MouseMode.Main)
                 {
                     MousedActor = (patch_Actor)Level.ActorsLayer.Actors[i];
@@ -94,7 +95,7 @@ public class patch_ActorsLayerUI : ActorsLayerUI
             }
             else if (mode.Value == DrawMode.NodeExtended)
             {
-                MousedActor.NodeMoused = true;
+                MousedActor.LastNodeMoused = true;
             }
             else if (mode.Value == DrawMode.Attribute)
             {
@@ -103,29 +104,45 @@ public class patch_ActorsLayerUI : ActorsLayerUI
         }
         for (i--; i >= 0; i--)
         {
-            Level.ActorsLayer.Actors[i].ResizeMoused = false;
-            Level.ActorsLayer.Actors[i].NodeMoused = false;
-            (Level.ActorsLayer.Actors[i] as patch_Actor).AttributeMoused = false;
+            ClearMoused((patch_Actor)Level.ActorsLayer.Actors[i]);
         }
+    }
+
+    private static void ClearMoused(patch_Actor actor)
+    {
+        actor.ResizeMoused = false;
+        actor.NodeMoused = false;
+        actor.LastNodeMoused = false;
+        actor.AttributeMoused = false;
     }
 
     [MonoModReplace]
     public override void OnMouseRightClick(Vector2 localPosition)
     {
-        mode = DrawMode.Deleting;
-        removeAgent = new ActorsRemoveAgent();
         Actor.MouseMode shimMouseMode = Actor.MouseMode.None;
         patch_Actor actorAt = (patch_Actor)Editor.CurrentLevel.ActorsLayer.GetActorAt(localPosition, ref shimMouseMode);
 
         patch_Actor.MouseMode mouseMode = (patch_Actor.MouseMode)shimMouseMode;
-        if (actorAt != null)
+        if (actorAt != null && mouseMode == patch_Actor.MouseMode.NodeExtended)
         {
-            if (mouseMode == patch_Actor.MouseMode.NodeExtended)
+            mode = null;
+            if (actorAt.Nodes.Count > 1)
             {
                 nodeExtendedRemoveActorAgent = new NodeExtendedRemoveActorAgent(actorAt);
                 Level.AgentStack.Do(nodeExtendedRemoveActorAgent);
-                return;
+                Sounds.ed_actorErase.Play(160f, 1f);
             }
+            else
+            {
+                EditorBase.SFXActorPlaceFail();
+            }
+            return;
+        }
+
+        mode = DrawMode.Deleting;
+        removeAgent = new ActorsRemoveAgent();
+        if (actorAt != null)
+        {
 
             if (removeAgent.ChangeCount == 0)
             {
@@ -176,7 +193,7 @@ public class patch_ActorsLayerUI : ActorsLayerUI
                         };
                         if (actor.Data.HasNode)
                         {
-                            actor.Node.X = 160f + (160f - actor.Node.X);
+                            actor.MirrorNodesX();
                         }
                         Level.AgentStack.Do(new ActorAddAgent(actor));
                         mode = null;
@@ -208,9 +225,16 @@ public class patch_ActorsLayerUI : ActorsLayerUI
             }
             else if (mouseMode == patch_Actor.MouseMode.NodeExtended)
             {
-                mode = DrawMode.NodeExtended;
-                actorClickOffset = actorAt.Nodes[^1] - localPosition;
-                actor = actorAt;
+                if (actorAt.CanAddNode)
+                {
+                    mode = DrawMode.NodeExtended;
+                    actorClickOffset = actorAt.Nodes[^1] - localPosition;
+                    actor = actorAt;
+                }
+                else
+                {
+                    EditorBase.SFXActorPlaceFail();
+                }
             }
             else
             {
@@ -401,7 +425,7 @@ public class patch_ActorsLayerUI : ActorsLayerUI
                         relMousePos + actorClickOffset, 5f) + 
                         new Vector2(actor.Width / 2, actor.Height / -2);
 
-                    if (actor.Node != placementPos)
+                    if (nodeExtendedActorAgent != null || actor.Nodes[^1] != placementPos)
                     {
                         if (nodeExtendedActorAgent == null)
                         {

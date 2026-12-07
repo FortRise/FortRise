@@ -8,6 +8,7 @@ public class patch_NodeActorAgent : NodeActorAgent
     private patch_Actor actor;
     private Vector2 oldNode;
     private Vector2 newNode;
+    private bool hadNode;
 
     public patch_NodeActorAgent(Actor actor, Vector2 moveTo) : base(actor, moveTo)
     {
@@ -23,17 +24,15 @@ public class patch_NodeActorAgent : NodeActorAgent
         base_ctor();
         this.actor = actor;
         newNode = actor.EnforceBounds(moveTo);
-        if (actor.Nodes.Count > 0)
-        {
-            oldNode = actor.Nodes[0];
-        }
+        hadNode = actor.Nodes.Count > 0;
+        oldNode = hadNode ? actor.Nodes[0] : actor.Node;
     }
 
     [MonoModReplace]
     public void UpdateChange(Vector2 moveTo)
     {
-        actor.Node = newNode = actor.EnforceBounds(moveTo);
-        actor.Nodes[0] = newNode;
+        newNode = actor.EnforceBounds(moveTo);
+        Do();
     }
 
     [MonoModReplace]
@@ -54,14 +53,13 @@ public class patch_NodeActorAgent : NodeActorAgent
     public override void Undo()
     {
         actor.Node = oldNode;
-        if (actor.Nodes.Count > 0)
+        if (hadNode)
         {
             actor.Nodes[0] = oldNode;
         }
-        else 
+        else if (actor.Nodes.Count > 0)
         {
-            actor.Nodes.Add(oldNode);
+            actor.Nodes.RemoveAt(0);
         }
     }
 }
-

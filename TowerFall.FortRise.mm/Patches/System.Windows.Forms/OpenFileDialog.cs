@@ -27,7 +27,7 @@ public class OpenFileDialog : FileDialog
             return;
         }
 
-        if (*(byte*)filelist == IntPtr.Zero) 
+        if (*(IntPtr*)filelist == IntPtr.Zero) 
         {
 			isDialogOpened = false;
             return;

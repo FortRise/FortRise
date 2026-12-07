@@ -68,10 +68,11 @@ public static class patch_MInput
                 }
             }
         }
-        else 
+        else
         {
             Keyboard.UpdateNull();
-            if (MInput.UpdateXInput) 
+            Mouse.UpdateNull();
+            if (MInput.UpdateXInput)
             {
                 foreach (var gamepad in XGamepads) 
                 {

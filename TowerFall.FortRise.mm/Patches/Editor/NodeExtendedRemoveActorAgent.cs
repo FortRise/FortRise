@@ -1,5 +1,4 @@
 using Microsoft.Xna.Framework;
-using MonoMod;
 
 namespace TowerFall.Editor;
 
@@ -7,26 +6,22 @@ public class NodeExtendedRemoveActorAgent : Agent
 {
     private patch_Actor actor;
     private Vector2 node;
+    private int nodeIndex;
 
     public NodeExtendedRemoveActorAgent(patch_Actor actor) 
     {
         this.actor = actor;
     }
 
-    [MonoModReplace]
     public override void Do()
     {
-        node = actor.Nodes[^1];
-        actor.Nodes.Remove(node);
+        nodeIndex = actor.Nodes.Count - 1;
+        node = actor.Nodes[nodeIndex];
+        actor.Nodes.RemoveAt(nodeIndex);
     }
 
-    [MonoModReplace]
     public override void Undo()
     {
-        actor.Nodes.Add(node);
+        actor.Nodes.Insert(nodeIndex, node);
     }
-
 }
-
-
-
