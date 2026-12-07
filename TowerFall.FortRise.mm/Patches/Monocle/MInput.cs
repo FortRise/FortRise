@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using FortRise;
 using Microsoft.Xna.Framework;
@@ -12,7 +11,7 @@ namespace Monocle;
 
 [MonoModPatch("MInput")]
 [MonoModIfFlag("OS:Windows")]
-public static class DInputRemoval 
+public static class DInputRemoval
 {
     [MonoModRemove]
     private static object DirectInput;
@@ -28,41 +27,41 @@ public static class DInputRemoval
     [MonoModPatch("JoystickData")]
     [MonoModRemove]
     public class JoystickData {}
-} 
+}
 
-public static class patch_MInput 
+public static class patch_MInput
 {
     public static patch_KeyboardData Keyboard;
     public static patch_MouseData Mouse;
     public static List<patch_XGamepadData> XGamepads;
 
     [MonoModReplace]
-    internal static void Initialize() 
+    internal static void Initialize()
     {
         Keyboard = new patch_KeyboardData();
         Mouse = new patch_MouseData();
         XGamepads = new List<patch_XGamepadData>();
         UpdateJoysticks();
-        foreach (var gamepad in MInput.XGamepads) 
+        foreach (var gamepad in MInput.XGamepads)
         {
             gamepad.StopRumble();
         }
     }
 
     [MonoModReplace]
-    internal static void Update() 
+    internal static void Update()
     {
-        if (Engine.Instance.IsActive) 
+        if (Engine.Instance.IsActive)
         {
             if (Engine.Instance.Commands.Open)
                 Keyboard.UpdateNull();
             else
                 Keyboard.Update();
-            
+
             Mouse.Update();
-            if (MInput.UpdateXInput) 
+            if (MInput.UpdateXInput)
             {
-                foreach (var gamepadData in XGamepads) 
+                foreach (var gamepadData in XGamepads)
                 {
                     gamepadData.Update(true);
                 }
@@ -74,7 +73,7 @@ public static class patch_MInput
             Mouse.UpdateNull();
             if (MInput.UpdateXInput)
             {
-                foreach (var gamepad in XGamepads) 
+                foreach (var gamepad in XGamepads)
                 {
                     gamepad.Update(false);
                 }
@@ -122,6 +121,7 @@ public static class patch_MInput
                     XGamepads.Add(gamepadData);
                     Logger.Info("Add XGamepad: " + gamepadData);
                     MInput.GamepadsChanged = true;
+                    SteamInputNotice.Check(device);
 
                     SKIP: {}
 
@@ -135,9 +135,9 @@ public static class patch_MInput
     }
 
     [MonoModReplace]
-    internal static void Shutdown() 
+    internal static void Shutdown()
     {
-        foreach (var gamepad in MInput.XGamepads) 
+        foreach (var gamepad in MInput.XGamepads)
         {
             gamepad.StopRumble();
         }
@@ -179,7 +179,7 @@ public static class patch_MInput
         internal extern void Dispose();
     }
 
-    public class patch_MouseData 
+    public class patch_MouseData
     {
         [MonoModIgnore]
         internal extern void UpdateNull();
@@ -191,7 +191,7 @@ public static class patch_MInput
         internal extern void Dispose();
     }
 
-    public class patch_KeyboardData 
+    public class patch_KeyboardData
     {
         [MonoModIgnore]
         internal extern void UpdateNull();

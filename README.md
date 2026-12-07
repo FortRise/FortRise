@@ -2,7 +2,7 @@
 It's a mod loader for [TowerFall Dark World](http://www.towerfall-game.com/) (created by Maddy Thorson). 
 
 
-FortRise is a main successor to [Bartizan](https://github.com/Kha/Bartizan) a modding framework exists for modding TowerFall.
+FortRise is a successor to [Bartizan](https://github.com/Kha/Bartizan) a modding framework exists for modding TowerFall.
 FortRise did more than just a modding framework, it is a mod loader and an API utility developed with a help of TowerFall community and uses of
 [MonoMod](https://github.com/MonoMod/MonoMod) patcher.
 
@@ -30,6 +30,8 @@ Yes, you can use FortRise without the Dark World DLC, but it is not recommended 
 ### Does FortRise modify the executable from my TowerFall directory?
 No, FortRise just create its own copy of a TowerFall executable from your TowerFall directory and patch that copy instead, the copy will be located relative to the FortRise executable itself. 
 This ensures that the original stays unmodified, the only thing that FortRise touches is your save data.
+### Why my controller isn't working?
+If you are on Steam, it could be causes by Steam Input grabbing the controller input. Try disabling Steam Input on TowerFall Ascension by right-clicking it and then Properties > Controller > Disable Steam Input.
 
 
 ### Join the official TowerFall Discord Server, we can help you here!
