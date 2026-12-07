@@ -9,7 +9,7 @@ namespace FortRise.Bugfixes;
 
 internal sealed class BugfixesSettings : ModuleSettings
 {
-    public bool AsymmetricalRayGridCheckFix { get; set; }
+    public bool AsymmetricalRayGridCheckFix { get; set; } = true;
     public bool DuckingFallingObjectFix { get; set; }
 
     public override void Create(ISettingsCreate settings)
