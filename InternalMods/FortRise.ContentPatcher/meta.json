@@ -1,12 +1,12 @@
 {
     "name": "FortRise.ContentPatcher",
     "displayName": "Content Patcher",
-    "version": "5.5.0",
+    "version": "5.5.1",
     "priority": "Highest",
     "dependencies": [
         {
             "name": "FortRise",
-            "version": "5.5.0"
+            "version": "5.5.1"
         }
     ],
     "dll": "FortRise.ContentPatcher.dll"

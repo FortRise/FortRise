@@ -222,7 +222,6 @@ namespace TowerFall
         // [MonoModLinkTo("Monocle.Engine", "InternalRun")]
         // private extern void InternalRun();
 
-        [PatchSDL2ToSDL3]
         protected extern void orig_LoadContent();
 
         protected override void LoadContent()
@@ -598,11 +597,6 @@ namespace TowerFall
 
             LoadLogOpen = true;
         }
-
-        [MonoModIfFlag("OS:NotWindows")]
-        [PatchSDL2ToSDL3]
-        [MonoModIgnore]
-        private static extern string GetSavePath();
 
         [MonoModIfFlag("OS:Windows")]
         [MonoModPatch("GetSavePath")]

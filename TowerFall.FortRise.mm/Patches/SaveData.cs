@@ -8,7 +8,6 @@ public class patch_SaveData : SaveData
 {
     public GamepadConfig[] Gamepad;
 
-    [PatchSDL2ToSDL3]
     [FixGameStatsTimesLaunched]
     public extern string orig_Save();
 
@@ -26,7 +25,6 @@ public class patch_SaveData : SaveData
         return result;
     }
 
-    [PatchSDL2ToSDL3]
     [FixGameStatsTimesLaunched]
     public static extern string orig_Load();
 
