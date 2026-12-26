@@ -1,12 +1,12 @@
 {
     "name": "FortRise.ImGui",
     "displayName": "ImGui Debug",
-    "version": "5.5.1",
+    "version": "5.5.2",
     "priority": "Highest",
     "dependencies": [
         {
             "name": "FortRise",
-            "version": "5.5.1"
+            "version": "5.5.2"
         }
     ],
     "dll": "FortRise.ImGui.dll"

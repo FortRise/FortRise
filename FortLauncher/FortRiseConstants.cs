@@ -2,5 +2,5 @@ namespace FortLauncher;
 
 public static class FortRiseConstants
 {
-    public const string Version = "5.5.1";
+    public const string Version = "5.5.2";
 }

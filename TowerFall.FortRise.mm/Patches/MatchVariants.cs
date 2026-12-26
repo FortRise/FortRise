@@ -280,6 +280,11 @@ public class patch_MatchVariants : MatchVariants
         foreach (var p in InternalCustomVariants)
         {
             var variant = p.Value;
+            if ((variant as Patching.Variant).Condition is { } v && !v())
+            {
+                continue;
+            }
+
             if (!Customs.Contains(variant))
             {
                 continue;
@@ -436,7 +441,7 @@ public class patch_MatchVariants : MatchVariants
             if (variant.Value)
             {
                 string id = !((Patching.Variant)variant).IsCustom ? variant.Title : name;
-                
+
                 variantsSelected.Add(id);
             }
         }

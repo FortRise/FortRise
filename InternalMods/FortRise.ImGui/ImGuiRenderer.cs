@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ImGuiNET;
 using Microsoft.Xna.Framework;
@@ -38,6 +39,7 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
     private int _scrollWheelValue;
     private readonly float WHEEL_DELTA = 120;
     private Keys[] _allKeys = Enum.GetValues<Keys>();
+    private static IntPtr _clipboardTextPtr;
 
     public ImGuiRenderer(Game game)
     {
@@ -162,7 +164,7 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
     /// <summary>
     /// Setup key input event handler.
     /// </summary>
-    private static void SetupInput()
+    private static unsafe void SetupInput()
     {
         var io = ImGui.GetIO();
         TextInputEXT.TextInput += c =>
@@ -172,7 +174,45 @@ internal sealed class ImGuiRenderer : IFortRiseImGuiAPI.IRenderer
             io.AddInputCharacter(c);
         };
 
-        ImGui.GetIO().Fonts.AddFontDefault();
+        var platformIo = ImGui.GetPlatformIO();
+        platformIo.Platform_SetClipboardTextFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)&SetClipboardText;
+        platformIo.Platform_GetClipboardTextFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*>)&GetClipboardText;
+
+        io.Fonts.AddFontDefault();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void SetClipboardText(IntPtr ctx, byte* text)
+    {
+        try
+        {
+            string value = text != null ? (Marshal.PtrToStringUTF8((IntPtr)text) ?? string.Empty) : string.Empty;
+            SDL.SDL_SetClipboardText(value);
+        }
+        catch
+        {
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe byte* GetClipboardText(IntPtr ctx)
+    {
+        try
+        {
+            if (_clipboardTextPtr != IntPtr.Zero)
+            {
+                Marshal.FreeCoTaskMem(_clipboardTextPtr);
+                _clipboardTextPtr = IntPtr.Zero;
+            }
+
+            string value = SDL.SDL_GetClipboardText() ?? string.Empty;
+            _clipboardTextPtr = Marshal.StringToCoTaskMemUTF8(value);
+            return (byte*)_clipboardTextPtr;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

@@ -116,6 +116,7 @@ public static class ErrorScene
         }
 
         TFGame.Log(__exception, false);
+        ImGuiModule.Instance.Logger.LogError("Caught Exception: {ex}", __exception);
         mouseVisible = Engine.Instance.IsMouseVisible;
         error = __exception;
         return null;
