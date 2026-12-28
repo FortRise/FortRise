@@ -301,8 +301,6 @@ internal partial class ModuleManager
     {
         // create a dependency graph
         var dependencyGraph = CreateDependencyGraph(mods);
-        Dictionary<string, List<ModuleMetadata>> toLoadAfter = [];
-
 
         RiseCore.logger.LogDebug("Dependency Graph: ");
         foreach (var graph in dependencyGraph)
@@ -314,39 +312,30 @@ internal partial class ModuleManager
             }
         }
 
-        var modSpan = CollectionsMarshal.AsSpan(mods);
-
-        for (int i = modSpan.Length - 1; i >= 0; i -= 1)
+        for (int i = mods.Count - 1; i >= 0; i -= 1)
         {
-            var mod = modSpan[i];
-            if (!LoadMod(mod, mods, dependencyGraph, toLoadAfter, false).Check(out _, out LoadError err))
+            var mod = mods[i];
+            if (!IsProtected(mod) && DisabledMods.Contains(mod.Name))
             {
-                if (err is LoadError.Failure)
-                {
-                    mods.RemoveAt(i);
-                }
-                continue;
+                logger.LogInformation("'{modName}' is disabled, skipping.", mod.Name);
+                RegisterInactive(mod);
+                mods.RemoveAt(i);
             }
-
-            mods.RemoveAt(i);
         }
 
-        modSpan = CollectionsMarshal.AsSpan(mods);
+        // load mods whose required and optional dependencies are all satisfied
+        LoadModsPass(mods, ignoreOptional: false, pendingOptionalFilter: null);
 
-        // excess mod to load after
-        for (int i = modSpan.Length - 1; i >= 0; i -= 1)
+        // load mods ignoring optional dependencies that are not pending
+        var pendingNames = new HashSet<string>(mods.Count);
+        foreach (var mod in mods)
         {
-            var mod = modSpan[i];
-            if (!LoadMod(mod, mods, dependencyGraph, toLoadAfter, true).Check(out _, out LoadError err))
-            {
-                if (err is LoadError.Delayed)
-                {
-                    continue;
-                }
-            }
-
-            mods.RemoveAt(i);
+            pendingNames.Add(mod.Name);
         }
+        LoadModsPass(mods, ignoreOptional: false, pendingOptionalFilter: pendingNames);
+
+        //  load any remaining mods ignoring all optional dependencies
+        LoadModsPass(mods, ignoreOptional: true, pendingOptionalFilter: null);
 
         bool changed = true;
         while (changed)
@@ -362,6 +351,78 @@ internal partial class ModuleManager
                 }
             }
         }
+
+        foreach (var mod in mods)
+        {
+            if (mod.Dependencies is null)
+            {
+                continue;
+            }
+
+            foreach (var dep in mod.Dependencies)
+            {
+                if (!CheckDependencyMetadata(dep, storeError: true))
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void LoadModsPass(List<ModuleMetadata> mods, bool ignoreOptional, HashSet<string> pendingOptionalFilter)
+    {
+        bool progress = true;
+        while (progress)
+        {
+            progress = false;
+            for (int i = mods.Count - 1; i >= 0; i -= 1)
+            {
+                var mod = mods[i];
+                if (!AreModDependenciesSatisfied(mod, ignoreOptional, pendingOptionalFilter))
+                {
+                    continue;
+                }
+
+                mods.RemoveAt(i);
+                pendingOptionalFilter?.Remove(mod.Name);
+                if (LoadModSkipDependecies(mod).Check(out _, out _))
+                {
+                    progress = true;
+                }
+            }
+        }
+    }
+
+    private bool AreModDependenciesSatisfied(ModuleMetadata metadata, bool ignoreOptional, HashSet<string> pendingOptionalFilter)
+    {
+        if (metadata.Dependencies is not null)
+        {
+            foreach (var dep in metadata.Dependencies)
+            {
+                if (!CheckDependencyMetadata(dep, storeError: false))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (!ignoreOptional && metadata.OptionalDependencies is not null)
+        {
+            foreach (var dep in metadata.OptionalDependencies)
+            {
+                if (pendingOptionalFilter is not null && !pendingOptionalFilter.Contains(dep.Name))
+                {
+                    continue;
+                }
+
+                if (!CheckDependencyMetadata(dep, storeError: false))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     public bool CheckDependencyMetadata(ModuleMetadata metadata, bool storeError)
@@ -452,93 +513,6 @@ internal partial class ModuleManager
         }
 
         return false;
-    }
-
-    public Result<Unit, LoadError> LoadMod(
-        ModuleMetadata metadata,
-        List<ModuleMetadata> mods,
-        Dictionary<string, List<ModuleMetadata>> dependencyGraph,
-        Dictionary<string, List<ModuleMetadata>> toLoadAfter,
-        bool ignoreOptional
-    )
-    {
-        if (!IsProtected(metadata) && DisabledMods.Contains(metadata.Name))
-        {
-            logger.LogInformation("'{modName}' is disabled, skipping.", metadata.Name);
-            RegisterInactive(metadata);
-            return LoadError.Failure;
-        }
-
-        foreach (var dep in metadata.Dependencies)
-        {
-            if (!CheckDependencyMetadata(dep, true))
-            {
-                ref var graph = ref CollectionsMarshal.GetValueRefOrAddDefault(toLoadAfter, dep.Name, out bool exists);
-                if (!exists)
-                {
-                    graph = [];
-                }
-
-                graph.Add(metadata);
-                return LoadError.Delayed;
-            }
-
-            if (dependencyGraph.TryGetValue(metadata.Name, out var list))
-            {
-                list.Remove(dep);
-            }
-        }
-
-        if (!ignoreOptional && metadata.OptionalDependencies is not null)
-        {
-            foreach (var dep in metadata.OptionalDependencies)
-            {
-                if (!CheckDependencyMetadata(dep, false))
-                {
-                    ref var graph = ref CollectionsMarshal.GetValueRefOrAddDefault(toLoadAfter, dep.Name, out bool exists);
-                    if (!exists)
-                    {
-                        graph = [];
-                    }
-
-                    graph.Add(metadata);
-                    return LoadError.Delayed;
-                }
-
-
-                if (dependencyGraph.TryGetValue(metadata.Name, out var list))
-                {
-                    list.Remove(dep);
-                }
-            }
-        }
-
-
-        if (!LoadModSkipDependecies(metadata).Check(out var ok, out var error))
-        {
-            return error;
-        }
-
-        if (toLoadAfter.TryGetValue(metadata.Name, out var toLoad))
-        {
-            // HACK: using for loop instead of foreach to prevent crashes
-            // probably, might investigate why? :/
-            for (int i = 0; i < toLoad.Count; i += 1)
-            {
-                var mod = toLoad[i];
-
-                if (!LoadMod(mod, mods, dependencyGraph, toLoadAfter, false).Check(out _, out _))
-                {
-                    continue;
-                }
-
-                mods.Remove(mod);
-            }
-
-            toLoadAfter.Remove(metadata.Name);
-        }
-
-        return ok;
     }
 
     public Result<Unit, LoadError> LoadModSkipDependecies(ModuleMetadata metadata)
