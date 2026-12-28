@@ -34,15 +34,23 @@
     <PackageReference Include="MonoMod.Utils" Version="25.0.12"/>
   </ItemGroup>
 
+  <PropertyGroup>
+    <EffectiveRuntimeIdentifier>$(RuntimeIdentifier)</EffectiveRuntimeIdentifier>
+    <EffectiveRuntimeIdentifier Condition="'$(EffectiveRuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</EffectiveRuntimeIdentifier>
+    <EffectiveRuntimeIdentifier Condition="'$(EffectiveRuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">linux-x64</EffectiveRuntimeIdentifier>
+    <EffectiveRuntimeIdentifier Condition="'$(EffectiveRuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-x64</EffectiveRuntimeIdentifier>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content Include="../lib/Steamworks.NET.dll">
+    <Content Include="../lib/Steamworks.NET/$(EffectiveRuntimeIdentifier)/Steamworks.NET.dll">
+      <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="../lib/$(RuntimeIdentifier)/**/*">
+    <Content Include="../lib/$(EffectiveRuntimeIdentifier)/**/*">
       <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

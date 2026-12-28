@@ -19,7 +19,6 @@ public static class SteamClient
         bool steamInit = SteamAPI.Init();
         if (steamInit)
         {
-            SteamUserStats.RequestCurrentStats();
             SteamUserStats.RequestGlobalStats(7);
         }
         else
