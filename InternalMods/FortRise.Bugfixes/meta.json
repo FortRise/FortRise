@@ -1,16 +1,16 @@
 {
     "name": "FortRise.Bugfixes",
     "displayName": "Bugfixes",
-    "version": "5.5.2",
+    "version": "5.5.3",
     "priority": "Highest",
     "dependencies": [
         {
             "name": "FortRise",
-            "version": "5.5.2"
+            "version": "5.5.3"
         },
         {
             "name": "FortRise.ContentPatcher",
-            "version": "5.5.2"
+            "version": "5.5.3"
         }
     ],
     "dll": "FortRise.Bugfixes.dll"

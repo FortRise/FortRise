@@ -1,12 +1,12 @@
 {
     "name": "FortRise.Content",
     "displayName": "Content Loader",
-    "version": "5.5.2",
+    "version": "5.5.3",
     "priority": "Highest",
     "dependencies": [
         {
             "name": "FortRise",
-            "version": "5.5.2"
+            "version": "5.5.3"
         }
     ],
     "dll": "FortRise.Content.dll"

@@ -1,12 +1,12 @@
 {
     "name": "FortRise.WorkshopFixes",
     "displayName": "Workshop Fixes",
-    "version": "5.5.2",
+    "version": "5.5.3",
     "priority": "Highest",
     "dependencies": [
         {
             "name": "FortRise",
-            "version": "5.5.2"
+            "version": "5.5.3"
         }
     ],
     "dll": "FortRise.WorkshopFixes.dll"

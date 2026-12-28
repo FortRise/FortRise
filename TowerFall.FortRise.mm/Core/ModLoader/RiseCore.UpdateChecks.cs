@@ -137,14 +137,9 @@ public partial class RiseCore
                 path = metadata.PathDirectory;
             }
 
-            var fortrise = metadata.GetFortRiseMetadata();
+            var fortrise = metadata.GetFortRiseMetadata() ?? throw new Exception($"Invalid mod: {metadata.Name} found on update list.");
 
-            if (fortrise is null)
-            {
-                throw new Exception($"Invalid mod: {metadata.Name} found on update list.");
-            }
-
-            updaterInfo.Add(new UpdaterInfo(metadata.Name, metadata.Version, fortrise.Version, updateVersion, path, updatePath, metadata.IsZipped));
+            updaterInfo.Add(new UpdaterInfo(metadata.Name, metadata.Version, updateVersion, fortrise.Version, path, updatePath, metadata.IsZipped));
 
             string json = JsonSerializer.Serialize(updaterInfo, UpdaterInfoOptions);
             File.WriteAllText(updaterListFile, json);
