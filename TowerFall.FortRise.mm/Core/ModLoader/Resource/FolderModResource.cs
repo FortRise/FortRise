@@ -27,7 +27,7 @@ public class FolderModResource : ModResource
         }
 
         var files = Directory.GetFiles(path);
-        Array.Sort(files);
+        Array.Sort(files, StringComparer.Ordinal);
 
         for (int i = 0; i < files.Length; i++)
         {
@@ -40,7 +40,7 @@ public class FolderModResource : ModResource
             folderResource.Childrens.Add(fileResource);
         }
         var folders = Directory.GetDirectories(path);
-        Array.Sort(folders);
+        Array.Sort(folders, StringComparer.Ordinal);
 
         foreach (var folder in folders)
         {

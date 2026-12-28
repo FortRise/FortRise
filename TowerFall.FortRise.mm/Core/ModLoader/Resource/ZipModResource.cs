@@ -37,20 +37,23 @@ public class ZipModResource : ModResource
         var rootDirectory = new ZipResourceInfo(this, "", prefix + '/', null);
         var directories = new Dictionary<string, ZipResourceInfo>();
 
-        var entries = Zip.Entries.OrderBy(f => f.FullName);
+        var entries = new ZipArchiveEntry[Zip.Entries.Count];
+        Zip.Entries.CopyTo(entries, 0);
+        Array.Sort(entries, static (a, b) => string.CompareOrdinal(a.FullName, b.FullName));
+        Resources.EnsureCapacity(entries.Length + 1);
 
         foreach (var entry in entries)
         {
-            var rawPath = entry.FullName.Replace('\\', '/');
+            var rawPath = entry.FullName.Contains('\\') ? entry.FullName.Replace('\\', '/') : entry.FullName;
             var fileName = rawPath;
 
             if (!string.IsNullOrEmpty(rootPrefix))
             {
-                if (fileName.StartsWith(rootPrefix))
+                if (fileName.StartsWith(rootPrefix, StringComparison.Ordinal))
                 {
                     fileName = rawPath[rootPrefix.Length..];
                 }
-                else 
+                else
                 {
                     continue;
                 }

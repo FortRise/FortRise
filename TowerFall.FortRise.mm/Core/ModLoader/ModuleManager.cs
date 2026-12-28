@@ -18,7 +18,7 @@ using Nanoray.Pintail;
 
 namespace FortRise;
 
-internal class ModOrder : IComparer<ModuleMetadata>
+internal sealed class ModOrder : IComparer<ModuleMetadata>
 {
     public int Compare(ModuleMetadata x, ModuleMetadata y)
     {
@@ -40,6 +40,7 @@ internal partial class ModuleManager
 {
     public enum LoadError { Delayed, Failure }
     public LoadState State { get; set; }
+
     /// <summary>
     /// Contains a read-only access to all of the Modules.
     /// </summary>
@@ -55,9 +56,7 @@ internal partial class ModuleManager
     public static ModuleManager Instance { get; private set; }
     internal List<Mod> InternalFortModules = [];
     internal List<IModResource> InternalMods = [];
-
     internal HashSet<ModuleMetadata> InternalModuleMetadatas = [];
-
     internal ModEventsManager EventsManager = new();
 
     // TODO: combine these into one
@@ -65,9 +64,9 @@ internal partial class ModuleManager
     internal Dictionary<string, IModResource> NameToMod = [];
     internal Dictionary<string, Subtexture> NameToIcon = [];
     internal Dictionary<string, bool> ActiveMods = [];
+    private readonly Dictionary<string, ModuleMetadata> nameToMetadata = [];
 
     internal HashSet<string> BlacklistedMods;
-
     internal HashSet<string> DisabledMods = [];
     internal string DisabledModsPath;
 
@@ -78,7 +77,11 @@ internal partial class ModuleManager
     private readonly Dictionary<(string modTargetName, string modRequesterName), ModuleBuilder> proxyModuleBuilders = [];
 
     private static readonly TimeSpan NewModSettleTime = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan HotReloadSettleTime = TimeSpan.FromMilliseconds(500);
     private readonly ConcurrentDictionary<string, DateTime> pendingNewMods = new();
+    private readonly ConcurrentDictionary<string, (ModuleMetadata Metadata, DateTime LastChange)> pendingHotReloads = new();
+    private readonly Dictionary<string, FileSystemWatcher> hotReloadWatchers = [];
+    private readonly Dictionary<string, Action> pendingRefreshes = [];
     private FileSystemWatcher newModWatcher;
     private string watchedModsDirectory;
 
@@ -90,7 +93,6 @@ internal partial class ModuleManager
 
     private readonly ILogger logger;
     private readonly ILoggerFactory loggerFactory;
-    // we can cache these for now
     private readonly ModFlags flags;
     private readonly ModEnvironment environment;
 
@@ -115,7 +117,7 @@ internal partial class ModuleManager
             if (!exists)
             {
                 string proxyAsmName =
-                $"{GetType().Namespace}.Proxies{Guid.CreateVersion7()}, Version={GetType().Assembly.GetName().Version}, Culture=neutral";
+                    $"{GetType().Namespace}.Proxies{Guid.CreateVersion7()}, Version={GetType().Assembly.GetName().Version}, Culture=neutral";
                 var assemblyBuilder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(proxyAsmName), AssemblyBuilderAccess.RunAndCollect);
                 moduleBuilder = assemblyBuilder.DefineDynamicModule($"{GetType().Namespace}.Proxies");
             }
@@ -135,25 +137,17 @@ internal partial class ModuleManager
     internal void LoadModsFromDirectory(string modPath)
     {
         var mods = new List<ModuleMetadata>();
-        var modDirectory = modPath;
 
-        var directories = Directory.GetDirectories(modDirectory);
-        ref var dir = ref MemoryMarshal.GetArrayDataReference(directories);
-        ref var end = ref Unsafe.Add(ref dir, directories.Length);
-
-        while (Unsafe.IsAddressLessThan(ref dir, ref end))
+        foreach (var dir in Directory.GetDirectories(modPath))
         {
             if (dir.Contains("_RelinkerCache"))
             {
-                dir = ref Unsafe.Add(ref dir, 1);
                 continue;
             }
 
-            var dirInfo = new DirectoryInfo(dir);
-            if (BlacklistedMods != null && BlacklistedMods.Contains(dirInfo.Name))
+            if (BlacklistedMods != null && BlacklistedMods.Contains(Path.GetFileName(dir)))
             {
                 logger.LogDebug("Ignored '{dir}' as it is blacklisted.", dir);
-                dir = ref Unsafe.Add(ref dir, 1);
                 continue;
             }
 
@@ -162,27 +156,18 @@ internal partial class ModuleManager
             {
                 mods.Add(meta);
             }
-
-            dir = ref Unsafe.Add(ref dir, 1);
         }
 
-        var files = Directory.GetFiles(modDirectory);
-        ref var file = ref MemoryMarshal.GetArrayDataReference(files);
-        end = ref Unsafe.Add(ref file, files.Length);
-
-        while (Unsafe.IsAddressLessThan(ref file, ref end))
+        foreach (var file in Directory.GetFiles(modPath))
         {
             if (!file.EndsWith("zip"))
             {
-                file = ref Unsafe.Add(ref file, 1);
                 continue;
             }
 
-            var fileName = Path.GetFileName(file);
-            if (BlacklistedMods != null && BlacklistedMods.Contains(Path.GetFileName(fileName)))
+            if (BlacklistedMods != null && BlacklistedMods.Contains(Path.GetFileName(file)))
             {
                 logger.LogDebug("Ignored '{file}' as it is blacklisted.", file);
-                file = ref Unsafe.Add(ref file, 1);
                 continue;
             }
 
@@ -191,8 +176,6 @@ internal partial class ModuleManager
             {
                 mods.AddRange(meta);
             }
-
-            file = ref Unsafe.Add(ref file, 1);
         }
 
         mods.Sort(new ModOrder());
@@ -226,89 +209,64 @@ internal partial class ModuleManager
         foreach (var entry in zipFile.Entries)
         {
             var normalizedPath = entry.FullName.Replace('\\', '/');
-
-            if (IsMetaFile(normalizedPath))
+            if (!normalizedPath.Equals("meta.json") && !normalizedPath.EndsWith("/meta.json"))
             {
-                int lastSlashIndex = normalizedPath.LastIndexOf('/');
-                var rootZip = lastSlashIndex >= 0 ? normalizedPath[..lastSlashIndex] : string.Empty;
+                continue;
+            }
 
-                using var memStream = entry.ExtractStream();
-                var result = ModuleMetadata.ParseMetadata(file, memStream, true);
+            int lastSlashIndex = normalizedPath.LastIndexOf('/');
+            var rootZip = lastSlashIndex >= 0 ? normalizedPath[..lastSlashIndex] : string.Empty;
 
-                if (result.Check(out var metadata, out string error))
-                {
-                    metadata.RootZip = rootZip;
-                    modules.Add(metadata);
-                }
-                else
-                {
-                    ErrorPanel.StoreError(error);
-                    RiseCore.logger.LogError("{error}", error);
-                }
+            using var memStream = entry.ExtractStream();
+            var result = ModuleMetadata.ParseMetadata(file, memStream, true);
+
+            if (result.Check(out var metadata, out string error))
+            {
+                metadata.RootZip = rootZip;
+                modules.Add(metadata);
+            }
+            else
+            {
+                ErrorPanel.StoreError(error);
+                RiseCore.logger.LogError("{error}", error);
             }
         }
 
         return modules;
-
-        static bool IsMetaFile(string path)
-        {
-            return path.Equals("meta.json") || path.EndsWith("/meta.json");
-        }
     }
 
     #endregion
 
     #region Boot Loading
 
-    private static Dictionary<string, List<ModuleMetadata>> CreateDependencyGraph(List<ModuleMetadata> mods)
-    {
-        Dictionary<string, List<ModuleMetadata>> dependencyGraph = [];
-        foreach (var mod in mods)
-        {
-            if (mod.Dependencies is not null)
-            {
-                foreach (var dep in mod.Dependencies)
-                {
-                    ref var graph = ref CollectionsMarshal.GetValueRefOrAddDefault(dependencyGraph, mod.Name, out bool exists);
-                    if (!exists)
-                    {
-                        graph = [];
-                    }
-
-                    graph.Add(dep);
-                }
-            }
-
-            if (mod.OptionalDependencies is not null)
-            {
-                foreach (var dep in mod.OptionalDependencies)
-                {
-                    ref var graph = ref CollectionsMarshal.GetValueRefOrAddDefault(dependencyGraph, mod.Name, out bool exists);
-                    if (!exists)
-                    {
-                        graph = [];
-                    }
-
-                    graph.Add(dep);
-                }
-            }
-        }
-
-        return dependencyGraph;
-    }
-
     private void LoadMods(List<ModuleMetadata> mods)
     {
-        // create a dependency graph
-        var dependencyGraph = CreateDependencyGraph(mods);
-
-        RiseCore.logger.LogDebug("Dependency Graph: ");
-        foreach (var graph in dependencyGraph)
+        if (RiseCore.logger.IsEnabled(LogLevel.Debug))
         {
-            RiseCore.logger.LogDebug("{modName}", graph.Key);
-            foreach (var dep in graph.Value)
+            RiseCore.logger.LogDebug("Dependency Graph: ");
+            foreach (var mod in mods)
             {
-                RiseCore.logger.LogDebug("- {name}::{version}", dep.Name, dep.Version);
+                if ((mod.Dependencies is null || mod.Dependencies.Length == 0)
+                    && (mod.OptionalDependencies is null || mod.OptionalDependencies.Length == 0))
+                {
+                    continue;
+                }
+
+                RiseCore.logger.LogDebug("{modName}", mod.Name);
+                if (mod.Dependencies is not null)
+                {
+                    foreach (var dep in mod.Dependencies)
+                    {
+                        RiseCore.logger.LogDebug("- {name}::{version}", dep.Name, dep.Version);
+                    }
+                }
+                if (mod.OptionalDependencies is not null)
+                {
+                    foreach (var dep in mod.OptionalDependencies)
+                    {
+                        RiseCore.logger.LogDebug("- {name}::{version}", dep.Name, dep.Version);
+                    }
+                }
             }
         }
 
@@ -334,7 +292,7 @@ internal partial class ModuleManager
         }
         LoadModsPass(mods, ignoreOptional: false, pendingOptionalFilter: pendingNames);
 
-        //  load any remaining mods ignoring all optional dependencies
+        // load any remaining mods ignoring all optional dependencies
         LoadModsPass(mods, ignoreOptional: true, pendingOptionalFilter: null);
 
         bool changed = true;
@@ -343,9 +301,31 @@ internal partial class ModuleManager
             changed = false;
             for (int i = mods.Count - 1; i >= 0; i -= 1)
             {
-                if (IsBlockedOnlyByInactiveMods(mods[i]))
+                var mod = mods[i];
+                if (mod.Dependencies is null)
                 {
-                    RegisterInactive(mods[i]);
+                    continue;
+                }
+
+                bool blockedByInactive = false;
+                bool missingDep = false;
+                foreach (var dep in mod.Dependencies)
+                {
+                    if (!nameToMetadata.ContainsKey(dep.Name))
+                    {
+                        missingDep = true;
+                        break;
+                    }
+
+                    if (!IsActive(dep.Name))
+                    {
+                        blockedByInactive = true;
+                    }
+                }
+
+                if (!missingDep && blockedByInactive)
+                {
+                    RegisterInactive(mod);
                     mods.RemoveAt(i);
                     changed = true;
                 }
@@ -378,7 +358,38 @@ internal partial class ModuleManager
             for (int i = mods.Count - 1; i >= 0; i -= 1)
             {
                 var mod = mods[i];
-                if (!AreModDependenciesSatisfied(mod, ignoreOptional, pendingOptionalFilter))
+                bool satisfied = true;
+
+                if (mod.Dependencies is not null)
+                {
+                    foreach (var dep in mod.Dependencies)
+                    {
+                        if (!CheckDependencyMetadata(dep, storeError: false))
+                        {
+                            satisfied = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (satisfied && !ignoreOptional && mod.OptionalDependencies is not null)
+                {
+                    foreach (var dep in mod.OptionalDependencies)
+                    {
+                        if (pendingOptionalFilter is not null && !pendingOptionalFilter.Contains(dep.Name))
+                        {
+                            continue;
+                        }
+
+                        if (!CheckDependencyMetadata(dep, storeError: false))
+                        {
+                            satisfied = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (!satisfied)
                 {
                     continue;
                 }
@@ -393,125 +404,76 @@ internal partial class ModuleManager
         }
     }
 
-    private bool AreModDependenciesSatisfied(ModuleMetadata metadata, bool ignoreOptional, HashSet<string> pendingOptionalFilter)
-    {
-        if (metadata.Dependencies is not null)
-        {
-            foreach (var dep in metadata.Dependencies)
-            {
-                if (!CheckDependencyMetadata(dep, storeError: false))
-                {
-                    return false;
-                }
-            }
-        }
-
-        if (!ignoreOptional && metadata.OptionalDependencies is not null)
-        {
-            foreach (var dep in metadata.OptionalDependencies)
-            {
-                if (pendingOptionalFilter is not null && !pendingOptionalFilter.Contains(dep.Name))
-                {
-                    continue;
-                }
-
-                if (!CheckDependencyMetadata(dep, storeError: false))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
-    }
-
     public bool CheckDependencyMetadata(ModuleMetadata metadata, bool storeError)
     {
-        foreach (var internalMetadata in InternalModuleMetadatas)
+        if (!nameToMetadata.TryGetValue(metadata.Name, out var internalMetadata))
         {
-            if (metadata.Name != internalMetadata.Name)
-            {
-                continue;
-            }
-
-            if (!IsActive(internalMetadata.Name))
-            {
-                return false;
-            }
-
-            if (metadata.Version.IsSatisfiedBy(internalMetadata.Version))
-            {
-                return true;
-            }
-
-            if (!storeError)
-            {
-                return false;
-            }
-
-            string op = "^";
-            switch (metadata.Version.Operator)
-            {
-                case "=":
-                    ErrorPanel.StoreError($"Dependency Version Mismatched {metadata.Name} {metadata.Version} != {internalMetadata.Version}");
-                    logger.LogError(
-                        "Dependency Version Mismatched {modName} {modVersion} != {targetModVersion}",
-                        metadata.Name,
-                        metadata.Version,
-                        internalMetadata.Version
-                    );
-                    return false;
-                case ">":
-                    op = "<";
-                    break;
-                case ">=":
-                    op = "<=";
-                    break;
-                case "<":
-                case "<=":
-                    op = metadata.Version.Operator;
-                    ErrorPanel.StoreError($"Possible mod instability with incompatible range {metadata.Name} {metadata.Version} {op} {internalMetadata.Version}");
-                    logger.LogError(
-                        "Possible mod instability with incompatible range {modName} {modVersion} {op} {targetModVersion}",
-                        metadata.Name,
-                        metadata.Version,
-                        op,
-                        internalMetadata.Version
-                    );
-                    return false;
-                case "~":
-                    ErrorPanel.StoreError($"Outdated Minor Dependency {metadata.Name} {metadata.Version} < {internalMetadata.Version}");
-                    logger.LogError(
-                        "Outdated Minor Dependency {modName} {modVersion} < {targetModVersion}",
-                        metadata.Name,
-                        metadata.Version,
-                        internalMetadata.Version
-                    );
-                    return false;
-                case "^":
-                    ErrorPanel.StoreError($"Outdated Major Dependency {metadata.Name} {metadata.Version} < {internalMetadata.Version}");
-                    logger.LogError(
-                        "Outdated Major Dependency {modName} {modVersion} < {targetModVersion}",
-                        metadata.Name,
-                        metadata.Version,
-                        internalMetadata.Version
-                    );
-                    return false;
-                default:
-                    break;
-            }
-
-            ErrorPanel.StoreError($"Outdated Dependency {metadata.Name} {metadata.Version} {op} {internalMetadata.Version}");
-            logger.LogError(
-                "Outdated Dependency {modName} {modVersion} {op} {targetModVersion}",
-                metadata.Name,
-                metadata.Version,
-                op,
-                internalMetadata.Version
-            );
             return false;
         }
 
+        if (!IsActive(internalMetadata.Name))
+        {
+            return false;
+        }
+
+        if (metadata.Version.IsSatisfiedBy(internalMetadata.Version))
+        {
+            return true;
+        }
+
+        if (!storeError)
+        {
+            return false;
+        }
+
+        string op = "^";
+        switch (metadata.Version.Operator)
+        {
+            case "=":
+                ErrorPanel.StoreError($"Dependency Version Mismatched {metadata.Name} {metadata.Version} != {internalMetadata.Version}");
+                logger.LogError(
+                    "Dependency Version Mismatched {modName} {modVersion} != {targetModVersion}",
+                    metadata.Name, metadata.Version, internalMetadata.Version
+                );
+                return false;
+            case ">":
+                op = "<";
+                break;
+            case ">=":
+                op = "<=";
+                break;
+            case "<":
+            case "<=":
+                op = metadata.Version.Operator;
+                ErrorPanel.StoreError($"Possible mod instability with incompatible range {metadata.Name} {metadata.Version} {op} {internalMetadata.Version}");
+                logger.LogError(
+                    "Possible mod instability with incompatible range {modName} {modVersion} {op} {targetModVersion}",
+                    metadata.Name, metadata.Version, op, internalMetadata.Version
+                );
+                return false;
+            case "~":
+                ErrorPanel.StoreError($"Outdated Minor Dependency {metadata.Name} {metadata.Version} < {internalMetadata.Version}");
+                logger.LogError(
+                    "Outdated Minor Dependency {modName} {modVersion} < {targetModVersion}",
+                    metadata.Name, metadata.Version, internalMetadata.Version
+                );
+                return false;
+            case "^":
+                ErrorPanel.StoreError($"Outdated Major Dependency {metadata.Name} {metadata.Version} < {internalMetadata.Version}");
+                logger.LogError(
+                    "Outdated Major Dependency {modName} {modVersion} < {targetModVersion}",
+                    metadata.Name, metadata.Version, internalMetadata.Version
+                );
+                return false;
+            default:
+                break;
+        }
+
+        ErrorPanel.StoreError($"Outdated Dependency {metadata.Name} {metadata.Version} {op} {internalMetadata.Version}");
+        logger.LogError(
+            "Outdated Dependency {modName} {modVersion} {op} {targetModVersion}",
+            metadata.Name, metadata.Version, op, internalMetadata.Version
+        );
         return false;
     }
 
@@ -528,14 +490,9 @@ internal partial class ModuleManager
         IModResource modResource;
         if (!string.IsNullOrEmpty(metadata.PathZip))
         {
-            if (!string.IsNullOrEmpty(metadata.RootZip))
-            {
-                modResource = new ZipModResource(metadata, content, metadata.RootZip);
-            }
-            else
-            {
-                modResource = new ZipModResource(metadata, content);
-            }
+            modResource = !string.IsNullOrEmpty(metadata.RootZip)
+                ? new ZipModResource(metadata, content, metadata.RootZip)
+                : new ZipModResource(metadata, content);
         }
         else if (!string.IsNullOrEmpty(metadata.PathDirectory))
         {
@@ -569,16 +526,38 @@ internal partial class ModuleManager
         NameToMod[metadata.Name] = modResource;
         InsertInLoadOrder(InternalMods, modResource, static x => x.Metadata);
         InternalModuleMetadatas.Add(metadata);
+        nameToMetadata[metadata.Name] = metadata;
 
         if (asm != null)
         {
-            LoadAssembly(metadata, content, asm);
+            foreach (var t in asm.GetTypes())
+            {
+                if (t.BaseType != typeof(Mod))
+                {
+                    continue;
+                }
+
+                var modLogger = loggerFactory.CreateLogger(metadata.Name);
+                var context = GetModuleContext(metadata, modLogger);
+                EventsManager.ModBeforeInstantiation.Raise(null, new BeforeModInstantiationEventArgs(content, context));
+                var mod = Activator.CreateInstance(t, [content, context, modLogger]) as Mod;
+
+                mod.Meta = metadata;
+                mod.ParseArgs(RiseCore.ApplicationArgs);
+                mod.OnLoad?.Invoke(mod.Context);
+
+                InsertInLoadOrder(InternalFortModules, mod, static x => x.Meta);
+                NameToFortModule[metadata.Name] = mod;
+
+                logger.LogInformation("{modName} {modVersion} has been loaded.", mod.Meta.Name, mod.Meta.Version);
+                break;
+            }
         }
         else
         {
-            // for content mods that does not have C# Mod class
-            var logger = loggerFactory.CreateLogger(metadata.Name);
-            var context = GetModuleContext(metadata, logger);
+            // for content mods that do not have C# Mod class
+            var modLogger = loggerFactory.CreateLogger(metadata.Name);
+            var context = GetModuleContext(metadata, modLogger);
             EventsManager.ModBeforeInstantiation.Raise(null, new BeforeModInstantiationEventArgs(content, context));
 
             logger.LogInformation("{modName} {modVersion} has been loaded.", metadata.Name, metadata.Version);
@@ -594,40 +573,6 @@ internal partial class ModuleManager
         return new Unit();
     }
 
-    private Mod LoadAssembly(ModuleMetadata metadata, IModContent content, Assembly asm)
-    {
-        foreach (var t in asm.GetTypes())
-        {
-            Mod mod;
-            if (t.BaseType == typeof(Mod))
-            {
-                var logger = loggerFactory.CreateLogger(metadata.Name);
-                var context = GetModuleContext(metadata, logger);
-                EventsManager.ModBeforeInstantiation.Raise(null, new BeforeModInstantiationEventArgs(content, context));
-                mod = Activator.CreateInstance(t, [content, context, logger]) as Mod;
-            }
-            else
-            {
-                continue;
-            }
-
-
-            mod.Meta = metadata;
-            mod.ParseArgs(RiseCore.ApplicationArgs);
-            mod.OnLoad?.Invoke(mod.Context);
-
-
-            InsertInLoadOrder(InternalFortModules, mod, static x => x.Meta);
-            NameToFortModule[metadata.Name] = mod;
-
-            logger.LogInformation("{modName} {modVersion} has been loaded.", mod.Meta.Name, mod.Meta.Version);
-
-            return mod;
-        }
-
-        return null;
-    }
-
     private ModuleContext GetModuleContext(ModuleMetadata metadata, ILogger logger)
     {
         return new ModuleContext(
@@ -639,8 +584,8 @@ internal partial class ModuleManager
             environment,
             logger,
             new NotificationHandler(metadata),
-            new LimitedHarmony(new Harmony(metadata.Name)
-        ));
+            new LimitedHarmony(new Harmony(metadata.Name))
+        );
     }
 
     internal void Initialize()
@@ -674,6 +619,7 @@ internal partial class ModuleManager
         var module = new FortRiseModule(new ModContent(fortRiseMetadata), GetModuleContext(fortRiseMetadata, logger), logger);
         InternalFortModules.Add(module);
         InternalModuleMetadatas.Add(module.Meta);
+        nameToMetadata[module.Meta.Name] = module.Meta;
 
         return module;
     }
@@ -766,12 +712,25 @@ internal partial class ModuleManager
         {
             DisabledMods.Remove(metadata.Name);
         }
-        SaveDisabledMods();
+
+        if (DisabledModsPath is not null)
+        {
+            try
+            {
+                List<string> names = [.. DisabledMods.Order()];
+                File.WriteAllText(DisabledModsPath, JsonSerializer.Serialize(names));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Could not write the disabled mods to '{path}'.", DisabledModsPath);
+            }
+        }
 
         // Every active mod that depends on a changed mod was loaded against the old state, so rewind it too.
         var rewind = CollectActiveDependents(roots);
         UnloadInReverseOrder(rewind);
-        CollectGarbage();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
 
         List<ModuleMetadata> toLoad = [.. enable];
         foreach (var metadata in rewind)
@@ -782,13 +741,29 @@ internal partial class ModuleManager
             }
         }
 
-        toLoad.AddRange(CollectInactiveDependents(enable));
+        // Also re-enable inactive dependents whose dependencies are now being enabled.
+        HashSet<string> visited = [.. enable.Select(x => x.Name)];
+        Stack<ModuleMetadata> stack = new(enable);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            foreach (var other in loadOrder)
+            {
+                if (visited.Contains(other.Name) || IsActive(other.Name) || IsProtected(other)
+                    || DisabledMods.Contains(other.Name) || !IsModDepends(other, current))
+                {
+                    continue;
+                }
+
+                visited.Add(other.Name);
+                toLoad.Add(other);
+                stack.Push(other);
+            }
+        }
 
         LoadInOrder(toLoad);
         RunPendingRefreshes();
     }
-
-    private readonly Dictionary<string, Action> pendingRefreshes = [];
 
     internal void RequestRefresh(string key, Action refresh)
     {
@@ -823,83 +798,15 @@ internal partial class ModuleManager
         }
 
         InternalModuleMetadatas.Add(metadata);
+        nameToMetadata[metadata.Name] = metadata;
         ActiveMods[metadata.Name] = false;
-    }
-
-    private bool IsBlockedOnlyByInactiveMods(ModuleMetadata metadata)
-    {
-        if (metadata.Dependencies is null)
-        {
-            return false;
-        }
-
-        bool blockedByInactive = false;
-        foreach (var dep in metadata.Dependencies)
-        {
-            if (!InternalModuleMetadatas.Any(x => x.Name == dep.Name))
-            {
-                return false;
-            }
-
-            if (!IsActive(dep.Name))
-            {
-                blockedByInactive = true;
-            }
-        }
-
-        return blockedByInactive;
-    }
-
-    private List<ModuleMetadata> CollectInactiveDependents(List<ModuleMetadata> enabled)
-    {
-        List<ModuleMetadata> result = [];
-        HashSet<string> visited = [.. enabled.Select(x => x.Name)];
-        Stack<ModuleMetadata> stack = new(enabled);
-
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            foreach (var other in loadOrder)
-            {
-                if (visited.Contains(other.Name) || IsActive(other.Name) || IsProtected(other)
-                    || DisabledMods.Contains(other.Name) || !IsModDepends(other, current))
-                {
-                    continue;
-                }
-
-                visited.Add(other.Name);
-                result.Add(other);
-                stack.Push(other);
-            }
-        }
-
-        return result;
-    }
-
-    private void SaveDisabledMods()
-    {
-        if (DisabledModsPath is null)
-        {
-            return;
-        }
-
-        try
-        {
-            List<string> names = [.. DisabledMods.Order()];
-            File.WriteAllText(DisabledModsPath, JsonSerializer.Serialize(names));
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Could not write the disabled mods to '{path}'.", DisabledModsPath);
-        }
     }
 
     #endregion
 
     #region Hot Reload
 
-    private readonly ConcurrentDictionary<string, (ModuleMetadata Metadata, DateTime LastChange)> pendingHotReloads = new();
-    private static readonly TimeSpan HotReloadSettleTime = TimeSpan.FromMilliseconds(500);
+    internal IndexReservationPool? IDReservationPool { get; private set; }
 
     internal void QueueHotReload(ModuleMetadata metadata)
     {
@@ -919,10 +826,28 @@ internal partial class ModuleManager
         foreach (var pending in pendingHotReloads)
         {
             var (metadata, lastChange) = pending.Value;
-            if (DateTime.UtcNow - lastChange >= HotReloadSettleTime && IsDllReadable(metadata))
+            if (DateTime.UtcNow - lastChange < HotReloadSettleTime)
             {
-                ready.Add(pending);
+                continue;
             }
+
+            if (!string.IsNullOrEmpty(metadata.DLL))
+            {
+                try
+                {
+                    using var stream = File.Open(Path.Combine(metadata.PathDirectory, metadata.DLL), FileMode.Open, FileAccess.Read, FileShare.Read);
+                    if (stream.Length <= 0)
+                    {
+                        continue;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+            }
+
+            ready.Add(pending);
         }
 
         foreach (var pending in ready)
@@ -938,26 +863,6 @@ internal partial class ModuleManager
         }
     }
 
-    private readonly Dictionary<string, FileSystemWatcher> hotReloadWatchers = [];
-
-    private bool ShouldHotReload(ModuleMetadata metadata)
-    {
-        if (IsProtected(metadata) || !string.IsNullOrEmpty(metadata.PathZip)
-            || string.IsNullOrEmpty(metadata.PathDirectory) || !Directory.Exists(metadata.PathDirectory))
-        {
-            return false;
-        }
-
-        if (RiseCore.HotReloadMods)
-        {
-            return true;
-        }
-
-#pragma warning disable FR001
-        return NameToFortModule.TryGetValue(metadata.Name, out var mod) && mod.HotReload;
-#pragma warning restore FR001
-    }
-
     internal void StartHotReloadWatchers()
     {
         foreach (var metadata in loadOrder)
@@ -971,10 +876,21 @@ internal partial class ModuleManager
 
     private void WatchForHotReload(ModuleMetadata metadata)
     {
-        if (hotReloadWatchers.ContainsKey(metadata.Name) || !ShouldHotReload(metadata))
+        if (hotReloadWatchers.ContainsKey(metadata.Name)
+            || IsProtected(metadata)
+            || !string.IsNullOrEmpty(metadata.PathZip)
+            || string.IsNullOrEmpty(metadata.PathDirectory)
+            || !Directory.Exists(metadata.PathDirectory))
         {
             return;
         }
+
+#pragma warning disable FR001
+        if (!RiseCore.HotReloadMods && !(NameToFortModule.TryGetValue(metadata.Name, out var mod) && mod.HotReload))
+        {
+            return;
+        }
+#pragma warning restore FR001
 
         var watcher = new FileSystemWatcher(metadata.PathDirectory)
         {
@@ -990,6 +906,7 @@ internal partial class ModuleManager
                 QueueHotReload(metadata);
             }
         }
+
         watcher.Changed += OnChange;
         watcher.Created += OnChange;
         watcher.Deleted += OnChange;
@@ -1008,15 +925,6 @@ internal partial class ModuleManager
         logger.LogInformation("Watching '{modName}' for hot reload.", metadata.Name);
     }
 
-    private void StopWatchingForHotReload(string modName)
-    {
-        if (hotReloadWatchers.Remove(modName, out var watcher))
-        {
-            watcher.EnableRaisingEvents = false;
-            watcher.Dispose();
-        }
-    }
-
     private static bool IsIgnoredHotReloadChange(string path)
     {
         var normalized = path.Replace('\\', '/');
@@ -1029,29 +937,6 @@ internal partial class ModuleManager
         return name.EndsWith('~') || name.StartsWith(".#")
             || name.EndsWith(".swp") || name.EndsWith(".swx") || name.EndsWith(".swo")
             || name.EndsWith(".tmp");
-    }
-
-    private static bool IsDllReadable(ModuleMetadata metadata)
-    {
-        // content mods have nothing to wait on
-        if (string.IsNullOrEmpty(metadata.DLL))
-        {
-            return true;
-        }
-
-        try
-        {
-            using var stream = File.Open(Path.Combine(metadata.PathDirectory, metadata.DLL), FileMode.Open, FileAccess.Read, FileShare.Read);
-            return stream.Length > 0;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     public void ReloadMod(ModuleMetadata metadata)
@@ -1068,7 +953,8 @@ internal partial class ModuleManager
         try
         {
             UnloadInReverseOrder(rewind);
-            CollectGarbage();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             LoadInOrder(rewind);
         }
         finally
@@ -1081,8 +967,6 @@ internal partial class ModuleManager
         RunPendingRefreshes();
         LevelHotReload.AfterReload();
     }
-
-    internal IndexReservationPool? IDReservationPool { get; private set; }
 
     #endregion
 
@@ -1138,7 +1022,81 @@ internal partial class ModuleManager
         mods.Sort((x, y) => GetLoadOrderIndex(y).CompareTo(GetLoadOrderIndex(x)));
         foreach (var metadata in mods)
         {
-            UnloadModCore(metadata);
+            NameToFortModule.TryGetValue(metadata.Name, out var mod);
+            var resource = GetMod(metadata.Name);
+
+            if (mod is not null)
+            {
+                TryUnloadStep(metadata, "unpatching", () => mod.Context.Harmony.UnpatchAll());
+                TryUnloadStep(metadata, "OnUnload", () => mod.OnUnload?.Invoke(mod.Context));
+                if (hotReloadWatchers.Remove(metadata.Name, out var watcher))
+                {
+                    watcher.EnableRaisingEvents = false;
+                    watcher.Dispose();
+                }
+            }
+
+            if (modUnloaders.Remove(metadata.Name, out var unloaders))
+            {
+                foreach (var unload in unloaders)
+                {
+                    TryUnloadStep(metadata, "detaching registry entries", unload.Unload);
+                }
+            }
+
+            if (modQueues.Remove(metadata.Name, out var queues))
+            {
+                foreach (var (batchType, queue) in queues)
+                {
+                    if (registryBatch.TryGetValue(batchType, out var batch))
+                    {
+                        batch.Remove(queue);
+                    }
+                }
+            }
+
+            registries.Remove(metadata.Name);
+            ModEventsManager.Instance.RemoveByMetadata(metadata);
+
+            if (resource is not null)
+            {
+                ResourceTree.RemoveMod(metadata, resource);
+                InternalMods.Remove(resource);
+            }
+
+            NameToMod.Remove(metadata.Name);
+            NameToFortModule.Remove(metadata.Name);
+            if (mod is not null)
+            {
+                InternalFortModules.Remove(mod);
+            }
+
+            ActiveMods[metadata.Name] = false;
+
+            List<(string modTargetName, string modRequesterName)> toRemove = [];
+            foreach (var key in proxyModuleBuilders.Keys)
+            {
+                if (key.modRequesterName == metadata.Name || key.modTargetName == metadata.Name)
+                {
+                    toRemove.Add(key);
+                }
+            }
+
+            foreach (var proxyCacheRemove in toRemove)
+            {
+                proxyModuleBuilders.Remove(proxyCacheRemove);
+            }
+
+            PintailCache.RemoveMod(proxyManager, metadata.Name, logger);
+
+            if (metadata.AssemblyLoadContext is not null)
+            {
+                metadata.AssemblyLoadContext.Dispose();
+                metadata.AssemblyLoadContext.Unload();
+                metadata.AssemblyLoadContext = null;
+            }
+
+            logger.LogInformation("{modName} {modVersion} has been unloaded.", metadata.Name, metadata.Version);
         }
     }
 
@@ -1149,7 +1107,8 @@ internal partial class ModuleManager
 
         while (pending.Count > 0)
         {
-            int next = pending.FindIndex(AreDependenciesActive);
+            int next = pending.FindIndex(metadata =>
+                metadata.Dependencies is null || metadata.Dependencies.All(dep => CheckDependencyMetadata(dep, false)));
             if (next < 0)
             {
                 break;
@@ -1169,11 +1128,6 @@ internal partial class ModuleManager
             logger.LogWarning("'{modName}' was not loaded, one or more dependencies are not loaded.", metadata.Name);
         }
 
-        ReplayBootEvents(loaded);
-    }
-
-    private void ReplayBootEvents(List<ModuleMetadata> loaded)
-    {
         if (loaded.Count == 0)
         {
             return;
@@ -1254,101 +1208,6 @@ internal partial class ModuleManager
         NameToIcon[mod.Metadata.Name] = new Subtexture(texture);
     }
 
-    private bool AreDependenciesActive(ModuleMetadata metadata)
-    {
-        if (metadata.Dependencies is null)
-        {
-            return true;
-        }
-
-        foreach (var dep in metadata.Dependencies)
-        {
-            if (!CheckDependencyMetadata(dep, false))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private void UnloadModCore(ModuleMetadata metadata)
-    {
-        NameToFortModule.TryGetValue(metadata.Name, out var mod);
-        var resource = GetMod(metadata.Name);
-
-        if (mod is not null)
-        {
-            TryUnloadStep(metadata, "unpatching", () => mod.Context.Harmony.UnpatchAll());
-            TryUnloadStep(metadata, "OnUnload", () => mod.OnUnload?.Invoke(mod.Context));
-            StopWatchingForHotReload(metadata.Name);
-        }
-
-        if (modUnloaders.Remove(metadata.Name, out var unloaders))
-        {
-            foreach (var unload in unloaders)
-            {
-                TryUnloadStep(metadata, "detaching registry entries", unload.Unload);
-            }
-        }
-
-        if (modQueues.Remove(metadata.Name, out var queues))
-        {
-            foreach (var (batchType, queue) in queues)
-            {
-                if (registryBatch.TryGetValue(batchType, out var batch))
-                {
-                    batch.Remove(queue);
-                }
-            }
-        }
-
-        registries.Remove(metadata.Name);
-
-        ModEventsManager.Instance.RemoveByMetadata(metadata);
-
-        if (resource is not null)
-        {
-            ResourceTree.RemoveMod(metadata, resource);
-            InternalMods.Remove(resource);
-        }
-
-        NameToMod.Remove(metadata.Name);
-        NameToFortModule.Remove(metadata.Name);
-        if (mod is not null)
-        {
-            InternalFortModules.Remove(mod);
-        }
-
-        ActiveMods[metadata.Name] = false;
-
-        List<(string modTargetName, string modRequesterName)> toRemove = [];
-
-        foreach (var key in proxyModuleBuilders.Keys)
-        {
-            if (key.modRequesterName == metadata.Name || key.modTargetName == metadata.Name)
-            {
-                toRemove.Add(key);
-            }
-        }
-
-        foreach (var proxyCacheRemove in toRemove)
-        {
-            proxyModuleBuilders.Remove(proxyCacheRemove);
-        }
-
-        PintailCache.RemoveMod(proxyManager, metadata.Name, logger);
-
-        if (metadata.AssemblyLoadContext is not null)
-        {
-            metadata.AssemblyLoadContext.Dispose();
-            metadata.AssemblyLoadContext.Unload();
-            metadata.AssemblyLoadContext = null;
-        }
-
-        logger.LogInformation("{modName} {modVersion} has been unloaded.", metadata.Name, metadata.Version);
-    }
-
     private void TryUnloadStep(ModuleMetadata metadata, string step, Action action)
     {
         try
@@ -1360,12 +1219,6 @@ internal partial class ModuleManager
             logger.LogError(ex, "'{modName}' failed while {step}, continuing the unload.", metadata.Name, step);
             ErrorPanel.StoreError($"'{metadata.Name}' failed while {step}: {ex.Message}");
         }
-    }
-
-    private static void CollectGarbage()
-    {
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
     }
 
     private int GetLoadOrderIndex(ModuleMetadata metadata)
@@ -1404,27 +1257,27 @@ internal partial class ModuleManager
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
         };
 
-        newModWatcher.Created += OnModsDirectoryChanged;
-        newModWatcher.Changed += OnModsDirectoryChanged;
-        newModWatcher.Renamed += OnModsDirectoryChanged;
+        void OnChange(object? _, FileSystemEventArgs e)
+        {
+            var relative = Path.GetRelativePath(watchedModsDirectory!, e.FullPath);
+            var top = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+            if (top is "." or ".." || top.StartsWith('.') || top == "_RelinkerCache")
+            {
+                return;
+            }
+
+            var candidate = Path.Combine(watchedModsDirectory!, top);
+            bool isZip = top.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate);
+            if (isZip || Directory.Exists(candidate))
+            {
+                pendingNewMods[candidate] = DateTime.UtcNow;
+            }
+        }
+
+        newModWatcher.Created += OnChange;
+        newModWatcher.Changed += OnChange;
+        newModWatcher.Renamed += OnChange;
         newModWatcher.EnableRaisingEvents = true;
-    }
-
-    private void OnModsDirectoryChanged(object? _, FileSystemEventArgs e)
-    {
-        var relative = Path.GetRelativePath(watchedModsDirectory!, e.FullPath);
-        var top = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-        if (top is "." or ".." || top.StartsWith('.') || top == "_RelinkerCache")
-        {
-            return;
-        }
-
-        var candidate = Path.Combine(watchedModsDirectory!, top);
-        bool isZip = top.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate);
-        if (isZip || Directory.Exists(candidate))
-        {
-            pendingNewMods[candidate] = DateTime.UtcNow;
-        }
     }
 
     private void UpdateNewMods()
@@ -1444,14 +1297,40 @@ internal partial class ModuleManager
             }
 
             var path = pending.Key;
-            if (IsKnownModPath(path) || (BlacklistedMods?.Contains(Path.GetFileName(path)) ?? false))
+            var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            bool isKnown = false;
+            foreach (var metadata in InternalModuleMetadatas)
+            {
+                var modPath = metadata.IsZipped ? metadata.PathZip : metadata.PathDirectory;
+                if (!string.IsNullOrEmpty(modPath)
+                    && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath)), fullPath, StringComparison.Ordinal))
+                {
+                    isKnown = true;
+                    break;
+                }
+            }
+
+            if (isKnown || (BlacklistedMods?.Contains(Path.GetFileName(path)) ?? false))
             {
                 continue;
             }
 
-            foreach (var metadata in ReadNewMod(path))
+            List<ModuleMetadata> read;
+            try
             {
-                if (InternalModuleMetadatas.Any(x => x.Name == metadata.Name))
+                read = Directory.Exists(path)
+                    ? (LoadDir(path) is { } metadata ? [metadata] : [])
+                    : (File.Exists(path) ? LoadZip(path) : []);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                logger.LogDebug("Could not read '{path}' yet: {error}", path, ex.Message);
+                continue;
+            }
+
+            foreach (var metadata in read)
+            {
+                if (nameToMetadata.ContainsKey(metadata.Name))
                 {
                     logger.LogWarning("'{modName}' from '{path}' is already known, restart the game to use this copy.", metadata.Name, path);
                     continue;
@@ -1460,32 +1339,11 @@ internal partial class ModuleManager
             }
         }
 
-        if (found.Count > 0)
+        if (found.Count == 0)
         {
-            LoadNewMods(found);
+            return;
         }
-    }
 
-    private List<ModuleMetadata> ReadNewMod(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                return LoadDir(path) is { } metadata ? [metadata] : [];
-            }
-
-            return File.Exists(path) ? LoadZip(path) : [];
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            logger.LogDebug("Could not read '{path}' yet: {error}", path, ex.Message);
-            return [];
-        }
-    }
-
-    private void LoadNewMods(List<ModuleMetadata> found)
-    {
         found.Sort(new ModOrder());
         found.Reverse();
 
@@ -1527,21 +1385,6 @@ internal partial class ModuleManager
         RunPendingRefreshes();
     }
 
-    private bool IsKnownModPath(string path)
-    {
-        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        foreach (var metadata in InternalModuleMetadatas)
-        {
-            var modPath = metadata.IsZipped ? metadata.PathZip : metadata.PathDirectory;
-            if (!string.IsNullOrEmpty(modPath)
-                && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath)), fullPath, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     #endregion
 
     #region Dependencies and Lookup
@@ -1572,7 +1415,6 @@ internal partial class ModuleManager
             }
         }
 
-
         return false;
     }
 
@@ -1584,8 +1426,7 @@ internal partial class ModuleManager
             var dependencies = mod.Metadata.Dependencies;
             for (int i = 0; i < dependencies?.Length; i++)
             {
-                var dependency = dependencies[i];
-                if (dependency.Name == modName)
+                if (dependencies[i].Name == modName)
                 {
                     list.Add(mod);
                     break;
@@ -1597,8 +1438,7 @@ internal partial class ModuleManager
                 var optDependencies = mod.Metadata.OptionalDependencies;
                 for (int i = 0; i < optDependencies.Length; i++)
                 {
-                    var dependency = optDependencies[i];
-                    if (dependency.Name == modName)
+                    if (optDependencies[i].Name == modName)
                     {
                         list.Add(mod);
                         break;
@@ -1670,16 +1510,13 @@ internal partial class ModuleManager
     }
 
     internal PreparedRegistryQueue<T> CreatePrepareQueue<T>(Action<List<T>> prepare, Action<T> invoker)
-    where T : class
-    {
-        return CreatePrepareQueue(prepare, invoker, RegistryBatchType.Initialization);
-    }
+        where T : class
+        => CreatePrepareQueue(prepare, invoker, RegistryBatchType.Initialization);
 
     internal PreparedRegistryQueue<T> CreatePrepareQueue<T>(Action<List<T>> prepare, Action<T> invoker, RegistryBatchType batchType)
-    where T : class
+        where T : class
     {
         ref var col = ref CollectionsMarshal.GetValueRefOrAddDefault(registryBatch, batchType, out bool exists);
-
         if (!exists)
         {
             col = [];
@@ -1693,16 +1530,13 @@ internal partial class ModuleManager
     }
 
     internal RegistryQueue<T> CreateQueue<T>(Action<T> invoker)
-    where T : class
-    {
-        return CreateQueue(invoker, RegistryBatchType.Initialization);
-    }
+        where T : class
+        => CreateQueue(invoker, RegistryBatchType.Initialization);
 
     internal RegistryQueue<T> CreateQueue<T>(Action<T> invoker, RegistryBatchType batchType)
-    where T : class
+        where T : class
     {
         ref var col = ref CollectionsMarshal.GetValueRefOrAddDefault(registryBatch, batchType, out bool exists);
-
         if (!exists)
         {
             col = [];
@@ -1716,13 +1550,11 @@ internal partial class ModuleManager
     }
 
     internal RegistryQueue<T> CreateQueue<T>(ModuleMetadata metadata, Action<T> invoker, Action<T> detach)
-    where T : class
-    {
-        return CreateQueue(metadata, invoker, detach, RegistryBatchType.Initialization);
-    }
+        where T : class
+        => CreateQueue(metadata, invoker, detach, RegistryBatchType.Initialization);
 
     internal RegistryQueue<T> CreateQueue<T>(ModuleMetadata metadata, Action<T> invoker, Action<T> detach, RegistryBatchType batchType)
-    where T : class
+        where T : class
     {
         ref var col = ref CollectionsMarshal.GetValueRefOrAddDefault(registryBatch, batchType, out bool exists);
         ref var modBatch = ref CollectionsMarshal.GetValueRefOrAddDefault(modUnloaders, metadata.Name, out bool modExists);
@@ -1751,104 +1583,76 @@ internal partial class ModuleManager
 
     private void LogPatches()
     {
+        if (!logger.IsEnabled(LogLevel.Debug))
+        {
+            return;
+        }
+
         StringBuilder builder = new StringBuilder("\n");
 
-        var patchedMethods = Harmony.GetAllPatchedMethods();
-        foreach (var method in patchedMethods)
+        foreach (var method in Harmony.GetAllPatchedMethods())
         {
-            string methodFullName = $"{method.DeclaringType.FullName}/{method.Name}";
-            builder.AppendLine("\t" + methodFullName);
+            builder.AppendLine($"\t{method.DeclaringType.FullName}/{method.Name}");
             Dictionary<string, PatchInfo> infos = [];
             var patches = Harmony.GetPatchInfo(method);
 
             foreach (var owner in patches.Owners)
             {
-                if (owner is null)
+                if (owner is not null)
                 {
-                    continue;
+                    infos[owner] = new PatchInfo();
                 }
-
-                infos[owner] = new PatchInfo();
             }
 
             foreach (var prefix in patches.Prefixes)
             {
                 ref var patchInfo = ref CollectionsMarshal.GetValueRefOrNullRef(infos, prefix.owner);
-                if (Unsafe.IsNullRef(ref patchInfo))
+                if (!Unsafe.IsNullRef(ref patchInfo))
                 {
-                    continue;
+                    patchInfo.Prefix = prefix.PatchMethod.ReturnType != typeof(bool);
+                    patchInfo.SkippingPrefix = prefix.PatchMethod.ReturnType == typeof(bool);
                 }
-
-                patchInfo.Prefix = prefix.PatchMethod.ReturnType != typeof(bool);
-                patchInfo.SkippingPrefix = prefix.PatchMethod.ReturnType == typeof(bool);
             }
 
             foreach (var postfix in patches.Postfixes)
             {
                 ref var patchInfo = ref CollectionsMarshal.GetValueRefOrNullRef(infos, postfix.owner);
-                if (Unsafe.IsNullRef(ref patchInfo))
+                if (!Unsafe.IsNullRef(ref patchInfo))
                 {
-                    continue;
+                    patchInfo.Postfix = true;
                 }
-
-                patchInfo.Postfix = true;
             }
 
             foreach (var transpiler in patches.Transpilers)
             {
                 ref var patchInfo = ref CollectionsMarshal.GetValueRefOrNullRef(infos, transpiler.owner);
-                if (Unsafe.IsNullRef(ref patchInfo))
+                if (!Unsafe.IsNullRef(ref patchInfo))
                 {
-                    continue;
+                    patchInfo.Transpiler = true;
                 }
-
-                patchInfo.Transpiler = true;
             }
 
             foreach (var finalizer in patches.Finalizers)
             {
                 ref var patchInfo = ref CollectionsMarshal.GetValueRefOrNullRef(infos, finalizer.owner);
-                if (Unsafe.IsNullRef(ref patchInfo))
+                if (!Unsafe.IsNullRef(ref patchInfo))
                 {
-                    continue;
+                    patchInfo.Finalizer = true;
                 }
-
-                patchInfo.Finalizer = true;
             }
 
-            foreach (var info in infos)
+            foreach (var (owner, patchInfo) in infos)
             {
-                var patchInfo = info.Value;
-                List<string> opts = new List<string>(5);
-                if (patchInfo.Prefix)
-                {
-                    opts.Add("prefix");
-                }
+                List<string> opts = new(5);
+                if (patchInfo.Prefix) opts.Add("prefix");
+                if (patchInfo.Postfix) opts.Add("postfix");
+                if (patchInfo.Transpiler) opts.Add("transpiler");
+                if (patchInfo.Finalizer) opts.Add("finalizer");
+                if (patchInfo.SkippingPrefix) opts.Add("skippingPrefix");
 
-                if (patchInfo.Postfix)
-                {
-                    opts.Add("postfix");
-                }
-
-                if (patchInfo.Transpiler)
-                {
-                    opts.Add("transpiler");
-                }
-
-                if (patchInfo.Finalizer)
-                {
-                    opts.Add("finalizer");
-                }
-
-                if (patchInfo.SkippingPrefix)
-                {
-                    opts.Add("skippingPrefix");
-                }
-
-                builder.AppendLine($"\t\t {info.Key} [{string.Join(',', opts)}]");
+                builder.AppendLine($"\t\t {owner} [{string.Join(',', opts)}]");
             }
         }
-
 
         logger.LogDebug("Patches from Harmony: {patches}", builder.ToString());
     }

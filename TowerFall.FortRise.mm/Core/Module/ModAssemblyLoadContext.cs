@@ -93,50 +93,23 @@ internal sealed class ModAssemblyLoadContext : AssemblyLoadContext, IAssemblyRes
 
     internal Assembly LoadRelinkedAssembly(string path)
     {
-        ModuleDefinition mod = null;
-        try
+        string symPath = Path.ChangeExtension(path, "pdb");
+
+        using var asmFS = File.OpenRead(path);
+        if (File.Exists(symPath))
         {
-            mod = ModuleDefinition.ReadModule(path);
-
-            string symPath = Path.ChangeExtension(path, "pdb");
-
-            Assembly asm;
-            using (var asmFS = File.OpenRead(path))
-            {
-                if (File.Exists(symPath))
-                {
-                    using var symFS = File.OpenRead(symPath);
-                    asm = LoadFromStream(asmFS, symFS);
-                }
-                else 
-                {
-                    asm = LoadFromStream(asmFS);
-                }
-            }
-            string asmName = asm.GetName().Name;
-            if (!LoadedModules.TryAdd(asmName, mod))
-            {
-                RiseCore.logger.LogWarning(
-                    "Encountered module name conflict loading cached assembly {metadata} - {asm}",
-                    Metadata,
-                    mod.Assembly.Name
-                );
-            }
-
-            return asm;
+            using var symFS = File.OpenRead(symPath);
+            return LoadFromStream(asmFS, symFS);
         }
-        catch 
-        {
-            mod?.Dispose();
-            throw;
-        }
+
+        return LoadFromStream(asmFS);
     }
 
     public AssemblyDefinition Resolve(AssemblyNameReference name)
     {
         ref var asm = ref CollectionsMarshal.GetValueRefOrAddDefault(
-            loadAsm, 
-            name.Name, 
+            loadAsm,
+            name.Name,
             out bool exists
         );
 
@@ -147,12 +120,17 @@ internal sealed class ModAssemblyLoadContext : AssemblyLoadContext, IAssemblyRes
 
         var mod = RiseCore.ModuleManager.GetMod(Metadata.Name);
 
-
         // try to load the assembly relative to mod
-        if (mod.OwnedResources.TryGetValue($"{name.Name}.dll", out var dll) 
-            && LoadModAssembly(dll) != null)
+        if (mod.OwnedResources.TryGetValue($"{name.Name}.dll", out var dll))
         {
-            asm = LoadedModules[name.Name].Assembly;
+            if (!LoadedModules.TryGetValue(name.Name, out var modDef))
+            {
+                using var dllStream = dll.Stream;
+                modDef = ModuleDefinition.ReadModule(dllStream, new ReaderParameters { InMemory = true });
+                LoadedModules[name.Name] = modDef;
+            }
+
+            asm = modDef.Assembly;
             return asm;
         }
 

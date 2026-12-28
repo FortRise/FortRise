@@ -105,41 +105,37 @@ public abstract class ResourceInfo : IResourceInfo
     public void AssignType()
     {
         var path = Path;
-        var filename = System.IO.Path.GetFileName(path);
+        ReadOnlySpan<char> ext = System.IO.Path.GetExtension(path.AsSpan());
 
-
-        if (filename.EndsWith(".png"))
+        if (ext.SequenceEqual(".png"))
         {
             ResourceType = typeof(ResourceTypeAtlasPng);
         }
-        else if (path.EndsWith(".dll"))
+        else if (ext.SequenceEqual(".dll"))
         {
             ResourceType = typeof(ResourceTypeAssembly);
         }
-
-        else if (path.EndsWith(".ogg"))
+        else if (ext.SequenceEqual(".ogg"))
         {
             ResourceType = typeof(ResourceTypeOggFile);
         }
-
-        else if (path.EndsWith(".wav"))
+        else if (ext.SequenceEqual(".wav"))
         {
             ResourceType = typeof(ResourceTypeWavFile);
         }
-
-        else if (path.EndsWith(".json"))
+        else if (ext.SequenceEqual(".json"))
         {
             ResourceType = typeof(ResourceTypeJson);
         }
-        else if (path.EndsWith(".oel"))
+        else if (ext.SequenceEqual(".oel"))
         {
             ResourceType = typeof(ResourceTypeOel);
         }
-        else if (path.EndsWith(".xml"))
+        else if (ext.SequenceEqual(".xml"))
         {
             ResourceType = typeof(ResourceTypeXml);
         }
-        else if (path.EndsWith(".fxb"))
+        else if (ext.SequenceEqual(".fxb"))
         {
             ResourceType = typeof(ResourceTypeEffects);
         }
@@ -151,7 +147,6 @@ public abstract class ResourceInfo : IResourceInfo
         {
             ResourceType = typeof(ResourceTypeFile);
         }
-        RiseCore.Events.Invoke_OnResourceAssignType(path, filename, ref ResourceType);
     }
 
     private static byte IsWildCardMatch(string text, string pattern)
@@ -194,7 +189,7 @@ public abstract class ResourceInfo : IResourceInfo
                 buffer[m + 1 + j] = 0;
             }
 
-            unsafe 
+            unsafe
             {
                 fixed (byte *ptr = buffer)
                 {

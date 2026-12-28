@@ -6,6 +6,7 @@ namespace FortRise;
 public abstract class ModResource : IModResource
 {
     public Dictionary<string, IResourceInfo> Resources = new();
+    private readonly string rootPrefix;
     private bool disposedValue;
 
     public ModuleMetadata Metadata { get; private set; }
@@ -17,24 +18,26 @@ public abstract class ModResource : IModResource
     {
         Metadata = metadata;
         Content = content;
+        rootPrefix = $"mod:{(metadata is not null ? metadata.Name : "::global::")}/";
     }
 
 
     public void Add(string path, IResourceInfo resource)
     {
-        var rootName = (Metadata is not null ? Metadata.Name : "::global::");
-        var rootPath = resource.Root = $"mod:{rootName}/";
+        resource.Root = rootPrefix;
 
-        Logger.Verbose("[RESOURCE] Loaded On:" + rootPath);
-        Logger.Verbose("[RESOURCE] Loaded:" + path);
-        if (Resources.ContainsKey(path))
+        if (Logger.Verbosity >= Logger.LogLevel.Verbose)
+        {
+            Logger.Verbose("[RESOURCE] Loaded On:" + rootPrefix);
+            Logger.Verbose("[RESOURCE] Loaded:" + path);
+        }
+
+        if (!Resources.TryAdd(path, resource))
         {
             return;
         }
 
-
-        Resources.Add(path, resource);
-        ResourceTree.TreeMap.Add($"{rootPath}{path}", resource);
+        ResourceTree.TreeMap.Add($"{rootPrefix}{path}", resource);
     }
 
 

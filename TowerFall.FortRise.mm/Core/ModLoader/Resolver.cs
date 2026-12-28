@@ -7,7 +7,7 @@ namespace FortRise;
 
 internal static class Resolver
 {
-    public static Assembly LoadModAssembly(IModResource modResource, string asmDLL, Stream stream) 
+    public static Assembly LoadModAssembly(IModResource modResource, string asmDLL, Stream stream)
     {
         return LoadAssembly(modResource, Path.GetFileNameWithoutExtension(asmDLL), stream);
     }
@@ -29,26 +29,25 @@ internal static class Resolver
         var checksums = new string[2];
         checksums[0] = RiseCore.GameChecksum;
         checksums[1] = RiseCore.GetChecksum(ref stream).ToHexadecimalString();
-        
 
-        if (File.Exists(cachedPath) && File.Exists(cachedChecksumPath) && 
-            ChecksumsEqual(checksums, File.ReadAllLines(cachedChecksumPath))) 
+        if (File.Exists(cachedPath) && File.Exists(cachedChecksumPath) &&
+            ChecksumsEqual(checksums, File.ReadAllLines(cachedChecksumPath)))
         {
             RiseCore.logger.LogInformation(
-                "[Resolver] Loading cached assembly for {meta} - {asm}", 
-                modResource.Metadata, 
+                "[Resolver] Loading cached assembly for {meta} - {asm}",
+                modResource.Metadata,
                 new string(asmName)
             );
 
-            try 
+            try
             {
                 return modResource.Metadata.AssemblyLoadContext.LoadRelinkedAssembly(cachedPath);
             }
-            catch (Exception e) 
+            catch (Exception e)
             {
                 RiseCore.logger.LogError(
-                    "[Resolver] Failed Loading {meta} - {asm}", 
-                    modResource.Metadata, 
+                    "[Resolver] Failed Loading {meta} - {asm}",
+                    modResource.Metadata,
                     new string(asmName));
 
                 RiseCore.logger.LogError("[Resolver] Exception: {exception}", e);
@@ -56,7 +55,7 @@ internal static class Resolver
             }
         }
 
-        var symbolPath = $"{name}.pdb"; 
+        var symbolPath = $"{name}.pdb";
         using var symbolStream = OpenSymbol(modResource, symbolPath);
         var cachedSymbolPath = Path.ChangeExtension(cachedPath, "pdb");
 
@@ -66,28 +65,27 @@ internal static class Resolver
             symbolStream.CopyTo(fs);
         }
 
-
         using (var fs = File.Create(cachedPath))
         {
             stream.CopyTo(fs);
         }
 
-        try 
+        try
         {
             if (File.Exists(cachedChecksumPath))
             {
                 File.Delete(cachedChecksumPath);
             }
-            
+
             File.WriteAllLines(cachedChecksumPath, checksums);
 
             return modResource.Metadata.AssemblyLoadContext.LoadRelinkedAssembly(cachedPath);
         }
-        catch (Exception e) 
+        catch (Exception e)
         {
             RiseCore.logger.LogError(
-                "[Resolver] Failed Loading {meta} - {asm}", 
-                modResource.Metadata, 
+                "[Resolver] Failed Loading {meta} - {asm}",
+                modResource.Metadata,
                 new string(asmName));
 
             RiseCore.logger.LogError("[Resolver] Exception: {exception}", e);
@@ -95,7 +93,7 @@ internal static class Resolver
         }
     }
 
-    private static Stream OpenSymbol(IModResource modResource, string pdbFile) 
+    private static Stream OpenSymbol(IModResource modResource, string pdbFile)
     {
         if (modResource.OwnedResources.TryGetValue(pdbFile, out var pdb))
         {
@@ -105,13 +103,14 @@ internal static class Resolver
         return null;
     }
 
-    public static bool ChecksumsEqual(string[] a, string[] b) {
+    public static bool ChecksumsEqual(string[] a, string[] b)
+    {
         if (a.Length != b.Length)
         {
             return false;
         }
 
-        for (int i = 0; i < a.Length; i++) 
+        for (int i = 0; i < a.Length; i++)
         {
             var left = a[i].AsSpan().Trim();
             var right = b[i].AsSpan().Trim();
