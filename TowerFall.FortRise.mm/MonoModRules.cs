@@ -400,15 +400,14 @@ internal static partial class MonoModRules
     }
 
 
-    public record struct MethodParamIdentity(string Name, int Index);
-    public record struct ParameterArgument(string Name, int Index, bool ByRef);
+    public record struct MethodParamIdentity(string Name, int Index, bool ByRef);
+    public record struct ParameterArgument(string Name, int Index, bool ByRef, bool OrigByRef);
 
 
     public static void PatchPrefix(ILContext prefixCtx, CustomAttribute attrib)
     {
         Dictionary<string, MethodParamIdentity> identities = new Dictionary<string, MethodParamIdentity>();
         string methodName = (string)attrib.ConstructorArguments[0].Value;
-        var type = prefixCtx.Method.DeclaringType;
 
         var origMethod = prefixCtx.Method.DeclaringType.FindMethod(methodName);
 
@@ -424,66 +423,135 @@ internal static partial class MonoModRules
             {
                 index += 1;
             }
-            identities.Add(name, new MethodParamIdentity(name, index));
+            identities.Add(name, new MethodParamIdentity(name, index, parameters[i].ParameterType.IsByReference));
         }
 
         bool canCallOriginalOrNot = prefixCtx.Method.ReturnType.FullName == prefixCtx.Module.TypeSystem.Boolean.FullName;
+        bool hasReturnValue = origMethod.ReturnType.FullName != prefixCtx.Module.TypeSystem.Void.FullName;
 
-        VariableDefinition exists = null;
-
-        var ctx = new ILContext(origMethod);
-
-        var cursor = new ILCursor(ctx);
-        var label = cursor.MarkLabel();
-
-        cursor.GotoNext(MoveType.Before, instr => instr.MatchRet());
-        var retLabel = cursor.MarkLabel();
-        cursor.Goto(0);
-
-        if (canCallOriginalOrNot)
+        using var ctx = new ILContext(origMethod);
+        ctx.Invoke(il =>
         {
-            var t = ctx.Module.TypeSystem.Boolean;
-            exists = new VariableDefinition(t);
-            cursor.IL.Body.Variables.Add(exists);
-        }
+            var cursor = new ILCursor(il);
+            cursor.Goto(0);
 
-        if (!isUserStatic)
-        {
-            cursor.Emit(OpCodes.Ldarg_0);
-        }
-        var varParam = CompareAndBuildParameter(identities, prefixCtx.Method);
-        for (int i = 0; i < varParam.Count; i++)
-        {
-            var p = varParam[i];
-            if (p.Name == "__result")
+            var varParam = CompareAndBuildParameter(identities, prefixCtx.Method);
+            VariableDefinition retVal = null;
+            bool usesResult = varParam.Any(p => p.Name == "__result");
+            if (usesResult)
             {
-                throw new Exception("__result is not supported in 'prefix' operation.");
+                if (!hasReturnValue)
+                {
+                    throw new Exception("__result is not supported in 'prefix' without a return type.");
+                }
+                var retType = il.Module.ImportReference(origMethod.ReturnType);
+                retVal = new VariableDefinition(retType);
+                cursor.IL.Body.Variables.Add(retVal);
+                origMethod.Body.InitLocals = true;
+                EmitDefaultValue(cursor, retType);
+                cursor.Emit(OpCodes.Stloc, retVal);
             }
-            if (p.ByRef)
+
+            if (!isUserStatic)
             {
-                cursor.Emit(OpCodes.Ldarga, (ushort)p.Index);
-                continue;
+                cursor.Emit(OpCodes.Ldarg_0);
             }
-            cursor.Emit(OpCodes.Ldarg, (ushort)p.Index);
+
+            for (int i = 0; i < varParam.Count; i++)
+            {
+                var p = varParam[i];
+                if (p.Name == "__result")
+                {
+                    if (p.ByRef)
+                    {
+                        cursor.Emit(OpCodes.Ldloca, retVal);
+                    }
+                    else
+                    {
+                        cursor.Emit(OpCodes.Ldloc, retVal);
+                    }
+                    continue;
+                }
+                if (p.ByRef && !p.OrigByRef)
+                {
+                    cursor.Emit(OpCodes.Ldarga, (ushort)p.Index);
+                    continue;
+                }
+                cursor.Emit(OpCodes.Ldarg, (ushort)p.Index);
+            }
+
+            if (isUserStatic)
+            {
+                cursor.Emit(OpCodes.Call, prefixCtx.Method);
+            }
+            else
+            {
+                cursor.Emit(OpCodes.Callvirt, prefixCtx.Method);
+            }
+
+            if (canCallOriginalOrNot)
+            {
+                var continueLabel = cursor.DefineLabel();
+                cursor.Emit(OpCodes.Brtrue, continueLabel);
+
+                if (hasReturnValue)
+                {
+                    if (retVal != null)
+                    {
+                        cursor.Emit(OpCodes.Ldloc, retVal);
+                    }
+                    else
+                    {
+                        var retType = il.Module.ImportReference(origMethod.ReturnType);
+                        EmitDefaultValue(cursor, retType);
+                    }
+                }
+
+                cursor.Emit(OpCodes.Ret);
+                cursor.MarkLabel(continueLabel);
+            }
+        });
+    }
+
+    private static void EmitDefaultValue(ILCursor cursor, TypeReference type)
+    {
+        if (!type.IsValueType && !type.IsGenericParameter)
+        {
+            cursor.Emit(OpCodes.Ldnull);
+            return;
         }
 
-        if (isUserStatic)
+        switch (type.MetadataType)
         {
-            cursor.Emit(OpCodes.Call, prefixCtx.Method);
-        }
-        else
-        {
-            cursor.Emit(OpCodes.Callvirt, prefixCtx.Method);
-        }
-
-        if (exists != null)
-        {
-            cursor.Emit(OpCodes.Stloc, exists);
-            if (retLabel != null)
-            {
-                cursor.Emit(OpCodes.Ldloc, exists);
-                cursor.Emit(OpCodes.Brfalse, retLabel);
-            }
+            case MetadataType.Boolean:
+            case MetadataType.Byte:
+            case MetadataType.SByte:
+            case MetadataType.Char:
+            case MetadataType.Int16:
+            case MetadataType.UInt16:
+            case MetadataType.Int32:
+            case MetadataType.UInt32:
+                cursor.Emit(OpCodes.Ldc_I4_0);
+                return;
+            case MetadataType.Int64:
+            case MetadataType.UInt64:
+                cursor.Emit(OpCodes.Ldc_I4_0);
+                cursor.Emit(OpCodes.Conv_I8);
+                return;
+            case MetadataType.Single:
+                cursor.Emit(OpCodes.Ldc_R4, 0f);
+                return;
+            case MetadataType.Double:
+                cursor.Emit(OpCodes.Ldc_R8, 0d);
+                return;
+            default:
+                var defaultLocal = new VariableDefinition(type);
+                cursor.IL.Body.Variables.Add(defaultLocal);
+                cursor.Method.Body.InitLocals = true;
+                cursor.Emit(OpCodes.Ldloca, defaultLocal);
+                cursor.Emit(OpCodes.Initobj, type);
+                cursor.Emit(OpCodes.Ldloc, defaultLocal);
+                return;
         }
     }
 
@@ -506,7 +574,7 @@ internal static partial class MonoModRules
             {
                 index += 1;
             }
-            identities.Add(name, new MethodParamIdentity(name, index));
+            identities.Add(name, new MethodParamIdentity(name, index, parameters[i].ParameterType.IsByReference));
         }
 
         var ctx = new ILContext(origMethod);
@@ -573,7 +641,7 @@ internal static partial class MonoModRules
                 }
                 else
                 {
-                    if (p.ByRef)
+                    if (p.ByRef && !p.OrigByRef)
                     {
                         cursor.Emit(OpCodes.Ldarga, (ushort)p.Index);
                     }
@@ -616,25 +684,25 @@ internal static partial class MonoModRules
             bool byRef = p.ParameterType.IsByReference;
             if (identities.TryGetValue(parameters[i].Name!, out MethodParamIdentity val))
             {
-                list.Add(new ParameterArgument(name, val.Index, byRef));
+                list.Add(new ParameterArgument(name, val.Index, byRef, val.ByRef));
                 continue;
             }
 
             if (name == "__instance")
             {
-                list.Add(new ParameterArgument("__instance", 0, byRef));
+                list.Add(new ParameterArgument("__instance", 0, byRef, false));
                 continue;
             }
 
             if (name == "__result")
             {
-                list.Add(new ParameterArgument("__result", 0, byRef));
+                list.Add(new ParameterArgument("__result", 0, byRef, false));
                 continue;
             }
 
             if (name == "__exception")
             {
-                list.Add(new ParameterArgument("__exception", 0, byRef));
+                list.Add(new ParameterArgument("__exception", 0, byRef, false));
                 continue;
             }
 

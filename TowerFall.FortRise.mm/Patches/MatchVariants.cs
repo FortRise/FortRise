@@ -470,4 +470,46 @@ public class patch_MatchVariants : MatchVariants
         }
         return true;
     }
+
+    [MonoModReplace]
+    public Subtexture[] GetIcons(bool onlyGoldTrophy = false)
+	{
+        List<Subtexture> variantIcons = [];
+		bool allTournamentVariants = true;
+		bool allTeamTournamentVariants = true;
+		foreach (Variant variant in Variants)
+		{
+            if ((variant as Patching.Variant).Condition is { } v && !v())
+            {
+                continue;
+            }
+
+			if (allTournamentVariants && variant.Value != variant.TournamentRules)
+			{
+				allTournamentVariants = false;
+			}
+
+			if (allTeamTournamentVariants && variant.Value != variant.TeamTournamentRules)
+			{
+				allTeamTournamentVariants = false;
+			}
+
+			if (variant.Value)
+			{
+				variantIcons.Add(variant.Icon);
+			}
+		}
+
+		if (allTournamentVariants || (allTeamTournamentVariants && onlyGoldTrophy))
+		{
+			return [TFGame.MenuAtlas["variants/tournamentRules1v1"]];
+		}
+
+		if (allTeamTournamentVariants)
+		{
+			return [TFGame.MenuAtlas["variants/tournamentRules2v2"]];
+		}
+
+		return [.. variantIcons];
+	}
 }
